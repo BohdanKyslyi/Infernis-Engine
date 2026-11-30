@@ -1853,9 +1853,65 @@ bool CItemUseController::ApplyPickupEffect() {
     if (!item || item->object().H_Parent() || !item->Useful())
         return false;
 
+    const u16 slot_id = item->BaseSlot();
+    if (IsGameTypeSingle() && !item->RuckDefault() &&
+        (slot_id == OUTFIT_SLOT || slot_id == HELMET_SLOT || slot_id == BACKPACK_SLOT) &&
+        !m_actor->inventory().ItemFromSlot(slot_id) &&
+        m_actor->inventory().CanPutInSlot(item, slot_id)) {
+        m_pickup_equipment_id = m_pickup_target_id;
+        m_pickup_equipment_slot = slot_id;
+        m_pickup_equipment_request_time = Device.dwTimeGlobal;
+    }
+
     Game().SendPickUpEvent(m_actor->ID(), m_pickup_target_id);
     m_effect_applied = true;
     return true;
+}
+
+bool CItemUseController::IsPickupEquipmentPending(const CInventoryItem* item,
+                                                  u16 slot_id) const {
+    return item && m_pickup_equipment_id != u16(-1) &&
+           item->object().ID() == m_pickup_equipment_id &&
+           slot_id == m_pickup_equipment_slot;
+}
+
+void CItemUseController::UpdatePickupEquipment() {
+    if (m_active || m_pickup_equipment_id == u16(-1))
+        return;
+
+    CInventoryItem* item = NULL;
+    if (m_actor && m_actor->g_Alive() && g_pGameLevel &&
+        Level().CurrentViewEntity() == m_actor) {
+        item = m_actor->inventory().get_object_by_id(m_pickup_equipment_id);
+        if (!item) {
+            CObject* object = Level().Objects.net_Find(m_pickup_equipment_id);
+            // The action may be at the very end of the motion. Wait for its
+            // ownership event, but release the request if pickup was rejected.
+            constexpr u32 ownership_timeout = 5000;
+            if (object && !object->H_Parent() &&
+                Device.dwTimeGlobal - m_pickup_equipment_request_time < ownership_timeout) {
+                return;
+            }
+        }
+    }
+
+    // Recheck placement: scripts can fill the slot, move or remove the item
+    // while the pickup is playing. Never replace other equipment here.
+    if (item && item->CurrPlace() == eItemPlaceRuck &&
+        !m_actor->inventory().ItemFromSlot(m_pickup_equipment_slot) &&
+        m_actor->inventory().CanPutInSlot(item, m_pickup_equipment_slot)) {
+        // Keep the request visible to Inventory::Slot() so it can distinguish
+        // this automatic dressing from save restoration and script placement.
+        if (m_actor->inventory().Slot(m_pickup_equipment_slot, item, true)) {
+            m_actor->inventory().InvalidateState();
+            Msg("* Pickup: equipment [%u] moved to slot [%u] after HUD detach",
+                u32(m_pickup_equipment_id), u32(m_pickup_equipment_slot));
+        }
+    }
+
+    m_pickup_equipment_id = u16(-1);
+    m_pickup_equipment_slot = u16(-1);
+    m_pickup_equipment_request_time = 0;
 }
 
 void CItemUseController::UpdatePickupAnimation() {
@@ -1990,6 +2046,7 @@ void CItemUseController::UpdateEquipmentToggleAnimation() {
 
 void CItemUseController::Update(float dt)
 {
+    UpdatePickupEquipment();
 
     if (m_deferred_hud_animation_section.size()) {
         const shared_str deferred_hud_animation_section =

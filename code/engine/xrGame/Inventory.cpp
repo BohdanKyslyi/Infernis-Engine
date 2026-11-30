@@ -89,10 +89,16 @@ static void TryStartDressingAnimation(CInventoryOwner* owner, u16 slot_id,
     CUIGameCustom* ui = CurrentGameUI();
 
     // CInventory::Slot() is also used while loading saves and by scripts.
-    // Dressing is a visual response only to a manual move from the actor's
-    // currently open inventory, never to inventory state restoration.
-    if (!actor || !actor->g_Alive() || Level().CurrentViewEntity() != actor || !ui ||
-        !ui->ActorMenu().IsShown() || ui->ActorMenu().GetMenuMode() != mmInventory) {
+    CItemUseController* controller = actor ? actor->GetItemUseController() : NULL;
+    const bool pickup_equipment = controller && !controller->IsActive() &&
+        controller->IsPickupEquipmentPending(item, slot_id);
+    const bool manual_dressing = ui && ui->ActorMenu().IsShown() &&
+        ui->ActorMenu().GetMenuMode() == mmInventory;
+
+    // Accept a manual inventory move or the exact pickup item whose HUD has
+    // finished. Save restoration and unrelated script placement stay silent.
+    if (!actor || !actor->g_Alive() || Level().CurrentViewEntity() != actor ||
+        (!manual_dressing && !pickup_equipment)) {
         return;
     }
 
@@ -140,8 +146,6 @@ static void TryStartDressingAnimation(CInventoryOwner* owner, u16 slot_id,
             item_type, item_section.c_str(), hud_section.c_str());
         return;
     }
-
-    CItemUseController* controller = actor->GetItemUseController();
 
     if (!controller) {
         Msg("! Equipment dressing animation skipped for %s [%s]: controller is unavailable",
@@ -295,7 +299,17 @@ void CInventory::Take(CGameObject* pObj, bool bNotActivate, bool strict_placemen
     if (pIItem->CurrPlace() == eItemPlaceUndefined) {
         if (!pIItem->RuckDefault()) {
             if (CanPutInSlot(pIItem, pIItem->BaseSlot())) {
-                result = Slot(pIItem->BaseSlot(), pIItem, bNotActivate, strict_placement);
+                CActor* actor = smart_cast<CActor*>(m_pOwner);
+                CItemUseController* controller = actor ? actor->GetItemUseController() : NULL;
+                // Ownership still changes at pickup action_timing. Keep new
+                // equipment out of its slot until the controller HUD detaches,
+                // so neither hands nor the actor/legs model changes mid-motion.
+                if (controller &&
+                    controller->IsPickupEquipmentPending(pIItem, pIItem->BaseSlot())) {
+                    result = Ruck(pIItem, strict_placement);
+                } else {
+                    result = Slot(pIItem->BaseSlot(), pIItem, bNotActivate, strict_placement);
+                }
                 VERIFY(result);
             } else if (CanPutInBelt(pIItem)) {
                 result = Belt(pIItem, strict_placement);

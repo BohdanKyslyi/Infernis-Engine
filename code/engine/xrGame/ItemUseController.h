@@ -23,6 +23,9 @@ public:
     // Delays the real ownership event until a left-hand HUD animation reaches
     // its configured action_timing. The active weapon stays attached.
     bool StartPickup(CInventoryItem* item);
+    // Keep automatically equipped pickup items in the ruck until the pickup
+    // HUD has detached. The request also covers a delayed ownership event.
+    bool IsPickupEquipmentPending(const CInventoryItem* item, u16 slot_id) const;
     // Cleans the accumulated screen raindrops at the configured point of an
     // optional left-hand HUD animation. The active weapon stays attached.
     bool StartRainWipe();
@@ -59,7 +62,10 @@ public:
 
     bool IsActive() const { return m_active; }
     bool HasWeaponHudAction() const;
-    bool IsBusy() const { return m_active || m_deferred_hud_animation_section.size(); }
+    bool IsBusy() const {
+        return m_active || m_deferred_hud_animation_section.size() ||
+               m_pickup_equipment_id != u16(-1);
+    }
     bool IsWeaponLocked() const { return m_active; }
     bool IsMovementLocked() const { return m_active && m_block_movement; }
 
@@ -113,6 +119,7 @@ private:
     void UpdateMutantLootAnimation();
     void UpdateQuickKnifeAnimation();
     void UpdatePickupAnimation();
+    void UpdatePickupEquipment();
     void UpdateRainWipeAnimation();
     void UpdateEquipmentToggleAnimation();
 
@@ -187,6 +194,11 @@ private:
     u16 m_mutant_loot_target_id;
     u16 m_quick_knife_id;
     u16 m_pickup_target_id;
+    // These fields survive Reset(): ownership can arrive after Finish() or
+    // Cancel(). Only UpdatePickupEquipment() consumes the pending placement.
+    u16 m_pickup_equipment_id = u16(-1);
+    u16 m_pickup_equipment_slot = u16(-1);
+    u32 m_pickup_equipment_request_time = 0;
     u16 m_equipment_toggle_target_id;
     u16 m_equipment_toggle_weapon_id = u16(-1);
     shared_str m_equipment_toggle_weapon_motion;
