@@ -4,6 +4,7 @@
 #include "xrRender/Kinematics.h"
 #include "xrRender/KinematicsAnimated.h"
 #include "actor_defs.h"
+#include "player_hud_backpack.h"
 
 class player_hud;
 class CActorLegsController;
@@ -182,6 +183,7 @@ public:
 private:
     attachable_hud_item* m_controller_item;
     CActorLegsController* m_legs_controller;
+    CBackpackHudVisual m_backpack_hands;
 
     void UpdateHudProjection();
     void ApplyControllerHandTransform(const Fmatrix& controller_trans);

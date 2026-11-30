@@ -2922,11 +2922,13 @@ set(CORE_CLIENT_OBJECTS_ITEMS__AND__WEAPONS_HUDITEM hud_item_object.h
                                                     HudItem.h
                                                     HudSound.h
                                                     player_hud.h
+                                                    player_hud_backpack.h
                                                     player_hud_legs.h
                                                     hud_item_object.cpp
                                                     HudItem.cpp
                                                     HudSound.cpp
                                                     player_hud.cpp
+                                                    player_hud_backpack.cpp
                                                     player_hud_legs.cpp
                                                     player_hud_tune.cpp)
 

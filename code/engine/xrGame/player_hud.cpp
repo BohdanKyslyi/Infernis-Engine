@@ -613,7 +613,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, BOOL bMixIn, co
     return ret;
 }
 
-player_hud::player_hud() {
+player_hud::player_hud() : m_backpack_hands("hands_visual", true) {
     m_model = NULL;
     m_attached_items[0] = NULL;
     m_attached_items[1] = NULL;
@@ -734,6 +734,7 @@ void player_hud::load(const shared_str& player_hud_sect) {
     const bool restart_controller_idle =
         m_controller_item && m_controller_motion_alias == "anm_idle";
     bool b_reload = (m_model != NULL);
+    m_backpack_hands.InvalidateBoneMap();
     if (m_model) {
         IRenderVisual* v = m_model->dcast_RenderVisual();
         ::Render->model_Delete(v);
@@ -829,6 +830,8 @@ void player_hud::render_hud() {
     if (b_r0 || b_r1) {
         ::Render->set_Transform(&m_transform);
         ::Render->add_Visual(m_model->dcast_RenderVisual());
+        CActor* actor = g_pGameLevel ? smart_cast<CActor*>(Level().CurrentViewEntity()) : nullptr;
+        m_backpack_hands.Render(actor, m_model->dcast_PKinematics(), m_transform);
     }
 
     if (b_r0)

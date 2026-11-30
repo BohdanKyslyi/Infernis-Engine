@@ -1,4 +1,5 @@
 #pragma once
+#include "player_hud_backpack.h"
 
 class CActor;
 class IKinematics;
@@ -21,6 +22,7 @@ private:
     bool SyncBones(CActor* actor);
 
 private:
+    CBackpackHudVisual m_backpack_visual;
     IKinematics* m_model;
     shared_str m_visual_name;
     Fmatrix m_transform;
