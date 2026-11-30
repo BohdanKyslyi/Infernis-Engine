@@ -159,6 +159,11 @@ public:
 protected:
     CInventoryItem* m_pPickUpItem;
     CUIStatic* UIPickUpItemIcon;
+    bool m_pickup_icon_dirty = true;
+    u8 m_pickup_icon_addons = 0;
+    shared_str m_pickup_icon_section;
+    shared_str m_pickup_icon_scope;
+    xr_vector<shared_str> m_pickup_icon_upgrades;
 
     float m_iPickUpItemIconX;
     float m_iPickUpItemIconY;

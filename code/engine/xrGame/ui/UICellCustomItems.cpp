@@ -57,6 +57,24 @@ CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm)
     inherited::SetStretchTexture(true);
 }
 
+void CUIInventoryCellItem::CreateItemIcon(CInventoryItem* item, CUIStatic* parent) {
+    // The caller supplies a dedicated icon window and its final display size.
+    parent->DetachAll();
+    SetItemIconShader(parent, item->object().cNameSect().c_str());
+    const Irect grid = item->GetInvGridRect();
+    Frect rect;
+    rect.set(grid.x1 * INV_GRID_WIDTHF, grid.y1 * INV_GRID_HEIGHTF,
+             (grid.x1 + grid.x2) * INV_GRID_WIDTHF, (grid.y1 + grid.y2) * INV_GRID_HEIGHTF);
+    parent->SetTextureRect(rect);
+    parent->SetStretchTexture(true);
+    parent->TextureOn();
+    if (auto* weapon = smart_cast<CWeapon*>(item)) {
+        CUIWeaponCellItem cell(weapon);
+        cell.SetWndSize(parent->GetWndSize());
+        cell.CreateIconLayers(parent);
+    }
+}
+
 bool CUIInventoryCellItem::EqualTo(CUICellItem* itm) {
     CUIInventoryCellItem* ci = smart_cast<CUIInventoryCellItem*>(itm);
 
@@ -587,6 +605,24 @@ void CUIWeaponCellItem::InitAddon(CUIStatic* s, LPCSTR section, Fvector2 addon_o
         offs.set(0.0f, s->GetWndSize().y);
         s->SetHeadingPivot(Fvector2().set(0.0f, 0.0f), /*Fvector2().set(0.0f,0.0f)*/ offs, true);
     }
+}
+
+void CUIWeaponCellItem::CreateIconLayers(CUIStatic* parent) {
+    RefreshOffset();
+    const auto add_icon = [&](eAddonType type, LPCSTR section) {
+        auto* icon = xr_new<CUIStatic>();
+        icon->SetAutoDelete(true);
+        InitAddon(icon, section, m_addon_offset[type], false);
+        icon->SetTextureColor(parent->GetTextureColor());
+        parent->AttachChild(icon);
+    };
+    if (is_silencer())
+        add_icon(eSilencer, object()->GetSilencerName().c_str());
+    if (is_scope())
+        add_icon(eScope, object()->GetScopeName().c_str());
+    if (is_launcher())
+        add_icon(eLauncher, object()->GetGrenadeLauncherName().c_str());
+    CreateLayeredIcons(parent, false, parent->GetTextureColor());
 }
 
 CUIDragItem* CUIWeaponCellItem::CreateDragItem() {

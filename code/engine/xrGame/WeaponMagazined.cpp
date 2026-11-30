@@ -974,6 +974,9 @@ void CWeaponMagazined::ReloadMagazine() {
 }
 
 void CWeaponMagazined::OnStateSwitch(u32 S) {
+    // An action replaces the sprint pose. Re-enter it when idle resumes.
+    if (S != eIdle)
+        m_previous_hud_movement &= ~mcSprint;
     if (S != eFire)
         StopCyclicShotSound();
     if (S != eUnloadMagazine)
@@ -2632,6 +2635,30 @@ shared_str CWeaponMagazined::SprintTransitionMotion(bool entering) const {
     return HudStateVariant(base, IsGrenadeLauncherAttached() ? nullptr : fallback);
 }
 
+bool CWeaponMagazined::TryPlaySprintTransition(u32 movement) {
+    if (!((movement ^ m_previous_hud_movement) & mcSprint) ||
+        IsZoomed() || !MovingAnimAllowedNow())
+        return false;
+
+    // Consume the transition only when the idle animation can accept it.
+    m_previous_hud_movement = (m_previous_hud_movement & ~mcSprint) | (movement & mcSprint);
+    const bool entering = (movement & mcSprint) != 0;
+    const shared_str motion = SprintTransitionMotion(entering);
+    if (HasWeaponActionMotion(motion) && PlayTimedHudTransition(motion)) {
+        const auto section = cNameSect();
+        const LPCSTR disable_sound = entering ? "disable_sprint_start_snd" : "disable_sprint_end_snd";
+        if (!READ_IF_EXISTS(pSettings, r_bool, section, disable_sound, false) &&
+            pSettings->line_exist(section, entering ? "snd_sprint_start" : "snd_sprint_end"))
+            PlaySound(entering ? "sndSprintStart" : "sndSprintEnd", get_LastFP());
+        return true;
+    }
+    if (IsSprintTransitionMotion(m_current_motion.c_str())) {
+        m_timed_hud_motion = nullptr;
+        StopCurrentAnimWithoutCallback();
+    }
+    return false;
+}
+
 void CWeaponMagazined::UpdateGunslingerMovementIdle() {
     const auto* actor = smart_cast<CActor*>(H_Parent());
     if (!actor || !GetHUDmode()) {
@@ -2642,7 +2669,6 @@ void CWeaponMagazined::UpdateGunslingerMovementIdle() {
     const u32 movement = actor->MovingState() &
         (mcAnyMove | mcSprint | mcCrouch | mcAccel | mcClimb | mcJump | mcFall);
     const u32 changed = movement ^ m_previous_hud_movement;
-    m_previous_hud_movement = movement;
     if (!changed || GetState() != eIdle || GetNextState() != eIdle || IsPending())
         return;
 
@@ -2652,24 +2678,10 @@ void CWeaponMagazined::UpdateGunslingerMovementIdle() {
         !(sprint_changed && sprint_transition))
         return;
 
-    if (sprint_changed) {
-        const bool entering = (movement & mcSprint) != 0;
-        const shared_str motion = SprintTransitionMotion(entering);
-        if (HasWeaponActionMotion(motion) && PlayTimedHudTransition(motion)) {
-            const auto section = cNameSect();
-            const LPCSTR disable_sound = entering ? "disable_sprint_start_snd" : "disable_sprint_end_snd";
-            if (!READ_IF_EXISTS(pSettings, r_bool, section, disable_sound, false) &&
-                pSettings->line_exist(section, entering ? "snd_sprint_start" : "snd_sprint_end"))
-                PlaySound(entering ? "sndSprintStart" : "sndSprintEnd", get_LastFP());
-            return;
-        }
-        if (sprint_transition) {
-            m_timed_hud_motion = nullptr;
-            StopCurrentAnimWithoutCallback();
-        }
-    }
-
-    PlayAnimIdle();
+    const bool transition_started = TryPlaySprintTransition(movement);
+    m_previous_hud_movement = movement;
+    if (!transition_started)
+        PlayAnimIdle();
 }
 
 bool CWeaponMagazined::IsAimTransitionPlaying() const {
@@ -2684,10 +2696,18 @@ void CWeaponMagazined::PlayAnimIdle() {
         IsAimTransitionPlaying() || IsHudTransitionLocked())
         return;
 
-    if (m_gunslinger_movement_idles && GetHUDmode() && !IsGrenadeLauncherAttached() &&
-        MovingAnimAllowedNow()) {
+    if (m_gunslinger_movement_idles && GetHUDmode() &&
+        GetState() == eIdle && GetNextState() == eIdle && !IsPending()) {
         if (m_bStopAtEndAnimIsRunning && IsSprintTransitionMotion(m_current_motion.c_str()))
             return;
+        if (const auto* actor = smart_cast<CActor*>(H_Parent())) {
+            if (TryPlaySprintTransition(actor->MovingState()))
+                return;
+        }
+    }
+
+    if (m_gunslinger_movement_idles && GetHUDmode() && !IsGrenadeLauncherAttached() &&
+        MovingAnimAllowedNow()) {
         if (const auto* actor = smart_cast<CActor*>(H_Parent())) {
             const shared_str movement_motion = GunslingerMovementIdle(actor->MovingState());
             if (movement_motion.c_str()) {

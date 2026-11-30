@@ -11,6 +11,7 @@ class CUIInventoryCellItem : public CUICellItem {
 
 public:
     CUIInventoryCellItem(CInventoryItem* itm);
+    static void CreateItemIcon(CInventoryItem* item, CUIStatic* parent);
     virtual bool EqualTo(CUICellItem* itm);
     virtual void UpdateItemText();
     CUIDragItem* CreateDragItem();
@@ -66,6 +67,7 @@ public:
     CUIWeaponCellItem(CWeapon* itm);
     virtual ~CUIWeaponCellItem();
     void RefreshWeaponIcon();
+    void CreateIconLayers(CUIStatic* parent);
     virtual void Update();
     virtual void Draw();
     virtual void SetTextureColor(u32 color);

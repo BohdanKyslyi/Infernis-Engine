@@ -684,6 +684,8 @@ void CWeaponMagazinedWGrenade::PlayAnimIdle() {
 
     auto* actor = smart_cast<CActor*>(H_Parent());
     if (m_gunslinger_movement_idles && actor && GetHUDmode()) {
+        if (GetNextState() == eIdle && !IsPending() && TryPlaySprintTransition(actor->MovingState()))
+            return;
         const auto motion = GunslingerMovementIdle(actor->MovingState());
         if (motion.c_str()) {
             if (!m_current_motion_def || m_current_motion != motion)

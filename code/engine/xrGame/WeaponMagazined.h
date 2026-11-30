@@ -242,6 +242,7 @@ protected:
     bool DeferAimExit() override;
     void UpdateTimedHudInput();
     shared_str SprintTransitionMotion(bool entering) const;
+    bool TryPlaySprintTransition(u32 movement);
     shared_str m_timed_hud_motion;
     u32 m_hud_transition_start = 0;
     u32 m_hud_transition_lock = 0;

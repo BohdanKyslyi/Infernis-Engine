@@ -30,6 +30,7 @@
 #include "../../xrEngine/LightAnimLibrary.h"
 
 #include "UIInventoryUtilities.h"
+#include "UICellCustomItems.h"
 #include "UIHelper.h"
 #include "UIMotionIcon.h"
 
@@ -515,23 +516,30 @@ void CUIMainIngameWnd::AnimateContacts(bool b_snd) {
         HUD_SOUND_ITEM::PlaySound(m_contactSnd, Fvector().set(0, 0, 0), 0, true);
 }
 
-void CUIMainIngameWnd::SetPickUpItem(CInventoryItem* PickUpItem) { m_pPickUpItem = PickUpItem; };
+void CUIMainIngameWnd::SetPickUpItem(CInventoryItem* PickUpItem) {
+    if (m_pPickUpItem != PickUpItem)
+        m_pickup_icon_dirty = true;
+    m_pPickUpItem = PickUpItem;
+}
 
 void CUIMainIngameWnd::UpdatePickUpItem() {
     if (!m_pPickUpItem || !Level().CurrentViewEntity() ||
         !smart_cast<CActor*>(Level().CurrentViewEntity())) {
         UIPickUpItemIcon->Show(false);
+        m_pickup_icon_dirty = true;
         return;
-    };
+    }
 
-    shared_str sect_name = m_pPickUpItem->object().cNameSect();
-
-    // properties used by inventory menu
-    int m_iGridWidth = pSettings->r_u32(sect_name, "inv_grid_width");
-    int m_iGridHeight = pSettings->r_u32(sect_name, "inv_grid_height");
-
-    int m_iXPos = pSettings->r_u32(sect_name, "inv_grid_x");
-    int m_iYPos = pSettings->r_u32(sect_name, "inv_grid_y");
+    const shared_str sect_name = m_pPickUpItem->object().cNameSect();
+    // Upgrades can replace the base icon coordinates and dimensions.
+    const Irect grid = m_pPickUpItem->GetInvGridRect();
+    const int m_iGridWidth = grid.x2;
+    const int m_iGridHeight = grid.y2;
+    if (m_iGridWidth <= 0 || m_iGridHeight <= 0) {
+        UIPickUpItemIcon->Show(false);
+        m_pickup_icon_dirty = true;
+        return;
+    }
 
     float scale_x = m_iPickUpItemIconWidth / float(m_iGridWidth * INV_GRID_WIDTH);
 
@@ -543,14 +551,37 @@ void CUIMainIngameWnd::UpdatePickUpItem() {
     float scale = scale_x < scale_y ? scale_x : scale_y;
 
     Frect texture_rect;
-    texture_rect.lt.set(m_iXPos * INV_GRID_WIDTH, m_iYPos * INV_GRID_HEIGHT);
+    texture_rect.lt.set(grid.x1 * INV_GRID_WIDTH, grid.y1 * INV_GRID_HEIGHT);
     texture_rect.rb.set(m_iGridWidth * INV_GRID_WIDTH, m_iGridHeight * INV_GRID_HEIGHT);
     texture_rect.rb.add(texture_rect.lt);
-    UIPickUpItemIcon->GetStaticItem()->SetTextureRect(texture_rect);
-    UIPickUpItemIcon->SetStretchTexture(true);
+    const float width = m_iGridWidth * INV_GRID_WIDTH * scale * UI().get_current_kx();
+    const float height = m_iGridHeight * INV_GRID_HEIGHT * scale;
+    auto* weapon = smart_cast<CWeapon*>(m_pPickUpItem);
+    const u8 addons = weapon ? weapon->GetAddonsState() : 0;
+    const shared_str scope = weapon && weapon->ScopeAttachable() && weapon->IsScopeAttached()
+        ? weapon->GetScopeName() : shared_str();
+    const Frect& old_rect = UIPickUpItemIcon->GetTextureRect();
+    const bool rebuild = m_pickup_icon_dirty || m_pickup_icon_section != sect_name ||
+        m_pickup_icon_addons != addons || m_pickup_icon_scope != scope ||
+        (weapon && m_pickup_icon_upgrades != weapon->UpgradeIconSections()) ||
+        old_rect.x1 != texture_rect.x1 || old_rect.y1 != texture_rect.y1 ||
+        old_rect.x2 != texture_rect.x2 || old_rect.y2 != texture_rect.y2 ||
+        UIPickUpItemIcon->GetWidth() != width || UIPickUpItemIcon->GetHeight() != height;
 
-    UIPickUpItemIcon->SetWidth(m_iGridWidth * INV_GRID_WIDTH * scale * UI().get_current_kx());
-    UIPickUpItemIcon->SetHeight(m_iGridHeight * INV_GRID_HEIGHT * scale);
+    UIPickUpItemIcon->SetWidth(width);
+    UIPickUpItemIcon->SetHeight(height);
+    UIPickUpItemIcon->SetTextureColor(color_rgba(255, 255, 255, 192));
+    if (rebuild) {
+        CUIInventoryCellItem::CreateItemIcon(m_pPickUpItem, UIPickUpItemIcon);
+        m_pickup_icon_section = sect_name;
+        m_pickup_icon_addons = addons;
+        m_pickup_icon_scope = scope;
+        if (weapon)
+            m_pickup_icon_upgrades = weapon->UpgradeIconSections();
+        else
+            m_pickup_icon_upgrades.clear();
+        m_pickup_icon_dirty = false;
+    }
 
     UIPickUpItemIcon->SetWndPos(Fvector2().set(
         m_iPickUpItemIconX + (m_iPickUpItemIconWidth - UIPickUpItemIcon->GetWidth()) / 2.0f,
@@ -570,7 +601,7 @@ void CUIMainIngameWnd::OnConnected() {
 void CUIMainIngameWnd::OnSectorChanged(int sector) { UIZoneMap->OnSectorChanged(sector); }
 
 void CUIMainIngameWnd::reset_ui() {
-    m_pPickUpItem = NULL;
+    SetPickUpItem(nullptr);
     UIMotionIcon->ResetVisibility();
     if (m_ui_hud_states) {
         m_ui_hud_states->reset_ui();
