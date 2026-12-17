@@ -38,6 +38,11 @@ function sss_menu:__init() super()
 	self.kept_cmd	= nil
 	self.ray		= nil
 	self.ray_choice	= nil
+	-- Ivan Danko, 2026-12-02: the "Presets" list, and the preset it is filled again with on the
+	-- next frame ( OnPreset ) / список «Пресети» і пресет, з яким він заповнюється знову на
+	-- наступному кадрі ( OnPreset )
+	self.presets		= nil
+	self.preset_refill	= nil
 	-- while the window itself moves the controls ( opening, "Defaults" ), their messages only
 	-- update the numbers
 	self.loading	= true
@@ -78,6 +83,11 @@ function sss_menu:InitControls()
 	self:Register			(btn, "btn_apply")
 	btn = xml:Init3tButton	("form:btn_cancel", self.form)
 	self:Register			(btn, "btn_cancel")
+
+	-- Ivan Danko, 2026-12-02: the "Presets" list ( ui_sss_presets.script ), left of "All defaults"
+	-- Ivan Danko, 2026-12-02: список «Пресети» ( ui_sss_presets.script ), ліворуч від «Усі типові»
+	self.presets			= xml:InitComboBox("form:presets", self.form)
+	self:Register			(self.presets, "presets")
 
 	for _, m in ipairs(ui_sss_menu_data.modules) do
 		local id, kind, name, title, indent = m[1], m[2], m[3], m[4], m[5]
@@ -143,13 +153,23 @@ function sss_menu:BuildPage(xml, id)
 		self:Register(c.ctrl, "v_" .. key)
 		self.ctl[key] = c
 	end
+	-- Ivan Danko, 2026-12-10: the "Optimization and FPS" switch at the end of the "x" page, developer mode only
+	-- ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: вимикач «Оптимізація та FPS» у кінці сторінки «x», лише в режимі розробника
+	-- ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.build(self, xml, id, page)
 end
 
 function sss_menu:InitCallBacks()
+	-- Ivan Danko, 2026-12-10: the clicks of the "Optimization and FPS" switch ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: кліки вимикача «Оптимізація та FPS» ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.callbacks(self)
 	self:AddCallback("btn_apply",	ui_events.BUTTON_CLICKED,	self.OnBtnApply,	self)
 	self:AddCallback("btn_cancel",	ui_events.BUTTON_CLICKED,	self.OnBtnCancel,	self)
 	self:AddCallback("btn_reset",	ui_events.BUTTON_CLICKED,	self.OnBtnReset,	self)
 	self:AddCallback("btn_reset_all",	ui_events.BUTTON_CLICKED,	self.OnBtnResetAll,	self)
+	-- Ivan Danko, 2026-12-02: a pick in the "Presets" list / вибір у списку «Пресети»
+	self:AddCallback("presets",	ui_events.LIST_ITEM_SELECT,	self.OnPreset,	self)
 
 	for _, m in ipairs(ui_sss_menu_data.modules) do
 		if m[2] == "m" then
@@ -175,6 +195,9 @@ end
 -- Opening, from OnBtnSSFX of the options dialog: every control reads the console, and what it
 -- shows now is what "Cancel" goes back to.
 function sss_menu:Open()
+	-- Ivan Danko, 2026-12-10: the "Optimization and FPS" switch shows the console ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: вимикач «Оптимізація та FPS» показує консоль ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.read(self)
 	self.loading = true
 	local opt = COptionsManager()
 	for _, m in ipairs(ui_sss_menu_data.modules) do
@@ -188,6 +211,10 @@ function sss_menu:Open()
 	self.kept_cmd = nil
 	self.ray_choice = nil
 	self:FillRayList(get_console():get_token(ui_sss_menu_data.ray_command))
+	-- Ivan Danko, 2026-12-02: the "Presets" list shows its caption again / список «Пресети» знову
+	-- показує свою назву
+	self.preset_refill = nil
+	self:FillPresets(nil)
 	self.loading = false
 
 	self:ShowModule(self.current or self.first)
@@ -328,6 +355,11 @@ function sss_menu:OnRayMode(key)
 end
 
 function sss_menu:OnBtnApply()
+	-- Ivan Danko, 2026-12-10: a changed "Optimization and FPS" switch writes its commands; "cfg_save" below
+	-- saves them ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: змінений вимикач «Оптимізація та FPS» пише свої команди; "cfg_save" нижче
+	-- зберігає їх ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.write(self)
 	local opt = COptionsManager()
 	local c = get_console()
 	for _, m in ipairs(ui_sss_menu_data.modules) do
@@ -387,6 +419,10 @@ function sss_menu:OnBtnReset()
 	if id == nil then
 		return
 	end
+	-- Ivan Danko, 2026-12-10: "Defaults" of the "x" page tick the "Optimization and FPS" switch
+	-- ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: «Типові» сторінки «x» вмикають вимикач «Оптимізація та FPS» ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.default(self, id)
 	self.loading = true
 	local c = get_console()
 	if self.kept == nil then
@@ -412,6 +448,9 @@ function sss_menu:OnBtnReset()
 		self.ray_choice = nil
 	end
 	self.loading = false
+	-- Ivan Danko, 2026-12-02: the values are no preset's now - the list shows its caption again
+	-- Ivan Danko, 2026-12-02: значення тепер не з пресету - список знову показує свою назву
+	self:FillPresets(nil)
 end
 
 -- "All defaults": what "Defaults" does for the module on screen, for every module at once. The
@@ -421,6 +460,9 @@ end
 -- "Cancel", as "Defaults" keeps it. Added 2026-11-05 by _ssfx_work\sss_reset_all_patch.py, not by
 -- sss_menu_build.py.
 function sss_menu:OnBtnResetAll()
+	-- Ivan Danko, 2026-12-10: "All defaults" tick the "Optimization and FPS" switch ( ui_sss_fps_switch.script )
+	-- Ivan Danko, 2026-12-10: «Усі типові» вмикають вимикач «Оптимізація та FPS» ( ui_sss_fps_switch.script )
+	ui_sss_fps_switch.default(self, nil)
 	self.loading = true
 	local c = get_console()
 	local opt = COptionsManager()
@@ -452,6 +494,101 @@ function sss_menu:OnBtnResetAll()
 		self.ray_choice = nil
 	end
 	self.loading = false
+	-- Ivan Danko, 2026-12-02: the values are no preset's now - the list shows its caption again
+	-- Ivan Danko, 2026-12-02: значення тепер не з пресету - список знову показує свою назву
+	self:FillPresets(nil)
+end
+
+-- "Presets" - Ivan Danko, 2026-12-02. Four quality presets for the whole window
+-- ( ui_sss_presets.script ). A pick does what "All defaults" does, with the preset's values: they go
+-- to the console, what it held before is kept for "Cancel", every module is read back from it.
+-- "Apply" saves them and shows the game's restart message when a setting marked * changed. Added by
+-- _ssfx_work\sss_presets_build.py, not by sss_menu_build.py.
+-- «Пресети» - Ivan Danko, 2026-12-02. Чотири пресети якості для всього вікна
+-- ( ui_sss_presets.script ). Вибір робить те саме, що «Усі типові», зі значеннями пресету: вони
+-- йдуть у консоль, попередні зберігаються для «Відмінити», кожен розділ зчитується з консолі знову.
+-- «Застосувати» зберігає їх і показує повідомлення гри про перезапуск, якщо змінилося налаштування
+-- з *. Додано _ssfx_work\sss_presets_build.py, не sss_menu_build.py.
+
+-- The list: the four presets; its caption is the preset k ( after a pick ) or "Presets". ClearList
+-- also sets the list's own pick back to none, so the same preset can be picked again.
+-- Список: чотири пресети; напис - пресет k ( після вибору ) або «Пресети». ClearList також скидає
+-- вибір самого списку, тож той самий пресет можна вибрати знову.
+function sss_menu:FillPresets(k)
+	if self.presets == nil then
+		return
+	end
+	self.presets:ClearList()
+	for i, p in ipairs(ui_sss_presets.presets) do
+		self.presets:AddItem(p[1], i)
+	end
+	local p = k and ui_sss_presets.presets[k]
+	if p then
+		self.presets:SetText(game.translate_string(p[1]))
+	else
+		self.presets:SetText(game.translate_string("ui_sss_presets"))
+	end
+end
+
+-- A pick. The list is filled again on the next frame ( Update ), not here: this runs inside the
+-- list's own click, and ClearList would delete the line being clicked.
+-- Вибір. Список заповнюється знову на наступному кадрі ( Update ), а не тут: цей код працює
+-- всередині кліку самого списку, і ClearList видалив би рядок, на який клікнули.
+function sss_menu:OnPreset()
+	if self.loading then
+		return
+	end
+	local k = self.presets:CurrentID()
+	if ui_sss_presets.presets[k] == nil then
+		return
+	end
+	self:ApplyPreset(k)
+	self.preset_refill = k
+end
+
+-- The preset k to the console, the old values kept for "Cancel", every module read back.
+-- Пресет k у консоль, попередні значення - для «Відмінити», кожен розділ зчитується знову.
+function sss_menu:ApplyPreset(k)
+	self.loading = true
+	local c = get_console()
+	local opt = COptionsManager()
+	if self.kept == nil then
+		self.kept = {}
+		self.kept_cmd = {}
+	end
+	for _, v in ipairs(ui_sss_presets.presets[k][2]) do
+		local cmd, value = v[1], v[2]
+		if not self.kept_cmd[cmd] then
+			self.kept_cmd[cmd] = true
+			table.insert(self.kept, { cmd, c:get_string(cmd) })
+		end
+		c:execute(cmd .. " " .. value)
+	end
+	for _, m in ipairs(ui_sss_menu_data.modules) do
+		if m[2] == "m" then
+			opt:SetCurrentValues(GROUP .. m[1])
+			self:UpdateNumbers(m[1])
+		end
+	end
+	-- the sun shafts list has no options_item: it shows the console's new mode, and no pick of it is
+	-- left to write on "Apply" / список променів не має options_item: він показує новий режим з
+	-- консолі, і на «Застосувати» нічого з нього не пишеться
+	self:FillRayList(c:get_token(ui_sss_menu_data.ray_command))
+	self.ray_choice = nil
+	self.loading = false
+	self:SelectRow(nil)
+	self:ShowText(game.translate_string("ui_sss_preset_done"))
+end
+
+-- Every frame: after a pick the list is filled again ( see OnPreset ).
+-- Кожен кадр: після вибору список заповнюється знову ( див. OnPreset ).
+function sss_menu:Update()
+	CUIScriptWnd.Update(self)
+	if self.preset_refill ~= nil then
+		local k = self.preset_refill
+		self.preset_refill = nil
+		self:FillPresets(k)
+	end
 end
 
 function sss_menu:RestoreKept()

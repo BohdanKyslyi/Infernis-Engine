@@ -762,6 +762,12 @@ void player_hud::load(const shared_str& player_hud_sect) {
     // is restarted on the newly selected outfit hands.
     for (attachable_hud_item* item : m_pool)
         item->m_hand_motions.load(m_model, item->m_sect_name, item->m_controller_show_only);
+    // Written by Ivan Danko, 2026-12-10: Crowd F-1 - the light motion lengths hold MotionIDs of the old hands too
+    // ( m_motion_lengths, motion_length_light below ): emptied, found again on the new hands when asked
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-1 - легкі довжини рухів теж тримають MotionID старих рук
+    // ( m_motion_lengths, motion_length_light нижче ): спорожнюються, знаходяться знову на нових руках, коли їх
+    // запитають
+    m_motion_lengths.clear();
 
     m_ancors.clear();
     CInifile::Sect& _sect = pSettings->r_section(player_hud_sect);
@@ -845,8 +851,109 @@ void player_hud::render_hud() {
 
 #include "../xrEngine/motion.h"
 
+// Written by Ivan Danko, 2026-12-10: Crowd F-1 ( plan step 3c, the FPS with many NPC ) - the length of a HUD motion
+// of a section without an item in m_pool ( motion_length below; an NPC's weapon: CHudItem::PlayHUDMotion_noCB ).
+// Before, create_hud_item made a whole HUD item for it: the section's HUD model loaded, every anm_* alias of the
+// section parsed and looked up on the hands. Now only the asked alias of the section: parsed as
+// player_hud_motion_container::load parses it ( the same asserts and messages, the same speed rules, the same
+// base, base1 .. base8 order on m_model ), kept in m_motion_lengths ( player_hud.h ). The same length, the same md,
+// 100 for an alias the section does not have, as before.
+// Створено (Ivan Danko, 2026-12-10): Crowd F-1 ( крок 3в плану, FPS з багатьма NPC ) - довжина руху HUD для секції
+// без предмета в m_pool ( motion_length нижче; зброя NPC: CHudItem::PlayHUDMotion_noCB ). Раніше create_hud_item
+// робив для неї цілий предмет HUD: завантажувалася модель HUD секції, кожен псевдонім anm_* секції розбирався й
+// шукався на руках. Тепер лише запитаний псевдонім секції: розбирається так, як його розбирає
+// player_hud_motion_container::load ( ті самі перевірки й повідомлення, ті самі правила швидкості, той самий
+// порядок base, base1 .. base8 на m_model ), зберігається в m_motion_lengths ( player_hud.h ). Та сама довжина,
+// той самий md, 100 для псевдоніма, якого секція не має, як раніше.
+u32 player_hud::motion_length_light(const shared_str& anim_name, const shared_str& hud_name,
+                                    const CMotionDef*& md) {
+    hud_motion_lengths* lengths = NULL;
+    for (hud_motion_lengths& s : m_motion_lengths)
+        if (s.sect == hud_name) {
+            lengths = &s;
+            break;
+        }
+    if (!lengths) {
+        m_motion_lengths.resize(m_motion_lengths.size() + 1);
+        lengths = &m_motion_lengths.back();
+        lengths->sect = hud_name;
+    }
+    const hud_motion_length* found = NULL;
+    for (const hud_motion_length& known : lengths->motions)
+        if (known.anim == anim_name) {
+            found = &known;
+            break;
+        }
+    if (!found) {
+        // player_hud_motion_container::load for this one alias
+        hud_motion_length entry;
+        entry.anim = anim_name;
+        CInifile::Sect& _sect = pSettings->r_section(hud_name);
+        for (auto _b = _sect.Data.cbegin(); _b != _sect.Data.cend(); ++_b) {
+            if (_b->first != anim_name || strstr(_b->first.c_str(), "anm_") != _b->first.c_str())
+                continue;
+            const shared_str& anm = _b->second;
+            const u32 item_count = _GetItemCount(anm.c_str());
+            R_ASSERT2(item_count >= 1 && item_count <= 3, anm.c_str());
+
+            string512 str_item;
+            _GetItem(anm.c_str(), 0, str_item);
+            const shared_str base_name = str_item;
+
+            if (item_count == 2) {
+                _GetItem(anm.c_str(), 1, str_item);
+
+                float configured_speed = 1.f;
+                if (ParseMotionSpeed(str_item, configured_speed))
+                    entry.anim_speed = ValidateMotionSpeed(configured_speed, hud_name.c_str(), _b->first.c_str());
+            } else if (item_count == 3) {
+                _GetItem(anm.c_str(), 1, str_item); // the additional name, read as load reads it
+
+                _GetItem(anm.c_str(), 2, str_item);
+                float configured_speed = 1.f;
+                R_ASSERT3(ParseMotionSpeed(str_item, configured_speed), "invalid HUD animation speed multiplier",
+                          anm.c_str());
+                entry.anim_speed = ValidateMotionSpeed(configured_speed, hud_name.c_str(), _b->first.c_str());
+            }
+
+            string512 buff;
+            for (u32 i = 0; i <= 8; ++i) {
+                if (i == 0)
+                    xr_strcpy(buff, base_name.c_str());
+                else
+                    xr_sprintf(buff, "%s%d", base_name.c_str(), i);
+                entry.mid = m_model->ID_Cycle_Safe(buff);
+                if (entry.mid.valid())
+                    break; // load keeps every one found; the length takes the first ( m_animations[0] )
+            }
+            R_ASSERT2(entry.mid.valid(), make_string("motion not found [%s]", base_name.c_str()).c_str());
+            break;
+        }
+        lengths->motions.push_back(entry);
+        found = &lengths->motions.back();
+    }
+    if (!found->mid.valid())
+        return 100; // ms TEMPORARY - the section has no such alias, as in motion_length below
+    const float speed = CalcMotionSpeed(anim_name) * found->anim_speed;
+    return motion_length(found->mid, md, speed);
+}
+
 u32 player_hud::motion_length(const shared_str& anim_name, const shared_str& hud_name,
                               const CMotionDef*& md) {
+    // Edited by Ivan Danko, 2026-12-10: Crowd F-1 - a section without an item in m_pool ( the one create_hud_item
+    // would find ) takes the light way above; a section with one, or a call before the hands exist, the old way below
+    // Змінено (Ivan Danko, 2026-12-10): Crowd F-1 - секція без предмета в m_pool ( того, який знайшов би
+    // create_hud_item ) іде легким шляхом вище; секція з ним або виклик до появи рук - старим шляхом нижче
+    if (m_model) {
+        bool pooled = false;
+        for (const attachable_hud_item* itm : m_pool)
+            if (itm->m_sect_name == hud_name && !itm->m_controller_show_only) {
+                pooled = true;
+                break;
+            }
+        if (!pooled)
+            return motion_length_light(anim_name, hud_name, md);
+    }
     attachable_hud_item* pi = create_hud_item(hud_name);
     player_hud_motion* pm = pi->m_hand_motions.find_motion(anim_name);
     if (!pm)

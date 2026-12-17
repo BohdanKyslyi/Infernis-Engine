@@ -11,6 +11,11 @@
 #include "xrEngine/xrTheora_Surface.h"
 
 #include "xrRenderCommon/dxRenderDeviceRender.h"
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-09: ruler N-0 - the frame parts ( FP_LOAD_TEXTURE, CTexture::Load below )
+// Створено (Ivan Danko, 2026-12-09): замір N-0 - частини кадру ( FP_LOAD_TEXTURE, CTexture::Load нижче )
+#include "xrEngine/frame_parts.h"
+#endif
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
 
@@ -354,6 +359,11 @@ void CTexture::Load() {
         return;
     }
 
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-09: ruler N-0 - a texture loaded: its file read and the texture made ( "cpu_frame_stats 1" only )
+    // Створено (Ivan Danko, 2026-12-09): замір N-0 - завантажена текстура: її файл прочитано й текстуру створено ( лише "cpu_frame_stats 1" )
+    const frame_part_scope fp_texture(FP_LOAD_TEXTURE);
+#endif
     Preload();
 
     bool bCreateView = true;

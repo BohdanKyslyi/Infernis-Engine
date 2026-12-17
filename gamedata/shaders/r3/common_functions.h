@@ -1,6 +1,11 @@
 // Screen Space Shaders on / off ( ssfx_enable ): with SSS on the DX11 renderer defines
 // IE_SSFX_ENABLED and the SSS version is compiled; with SSS off, and on DX10, the game's
-// own version after #else. Both are copied unchanged ( _ssfx_work\transfer_shaders.py ).
+// own version after #else. Both are copied unchanged ( _ssfx_work\transfer_shaders.py ), except
+// one switch in the SSS half:
+// Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap with a console switch
+// ( ssfx_es_tonemap, 0 = as before ); see ssfx_es_tonemap below.
+// Змінено (Ivan Danko, 2026-12-03): тонмапінг Enhanced Shaders з перемикачем у консолі
+// ( ssfx_es_tonemap, 0 = як раніше ); див. ssfx_es_tonemap нижче.
 #ifdef IE_SSFX_ENABLED
 #ifndef common_functions_h_included
 #define common_functions_h_included
@@ -86,8 +91,86 @@ float Contrast(float Input, float ContrastPower)
  return Output;
 }
 
+// Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap with a console switch ( decided
+// 2026-12-02: both looks in the game, the console picks one ). ssfx_es_tonemap.x comes from the console
+// command ssfx_es_tonemap ( xrRender_console.cpp, bound in Blender_Recorder_StandartBinding.cpp, DX11
+// only ): 0 = this file's own tonemap, combine_bloom and blend_soft, as before; 1 = the
+// Enhanced Shaders ones below ( the default ). With 1 the exposure passes switch too ( main_es in bloom_build.ps,
+// bloom_luminance_1.ps, bloom_luminance_2.ps, bloom_luminance_3.ps ).
+// Створено (Ivan Danko, 2026-12-03): тонмапінг Enhanced Shaders з перемикачем у консолі ( рішення
+// 2026-12-02: обидва вигляди в грі, консоль обирає один ). ssfx_es_tonemap.x задає консольна команда
+// ssfx_es_tonemap ( xrRender_console.cpp, прив'язка в Blender_Recorder_StandartBinding.cpp, лише DX11 ):
+// 0 = власні tonemap, combine_bloom і blend_soft цього файлу, як раніше; 1 = функції
+// Enhanced Shaders нижче ( типово ). При 1 перемикаються й проходи експозиції ( main_es у bloom_build.ps,
+// bloom_luminance_1.ps, bloom_luminance_2.ps, bloom_luminance_3.ps ).
+// Edited by Ivan Danko, 2026-12-03: the default is 1, chosen after the in-game comparison ( in the
+// test the Enhanced Shaders look was better, and with 0 the water flickered ).
+// Змінено (Ivan Danko, 2026-12-03): типове значення 1, обране після порівняння в грі ( у перевірці
+// вигляд Enhanced Shaders був кращим, а з 0 вода мерехтіла ).
+uniform float4 ssfx_es_tonemap; // x: 0 = the game's own tonemap, 1 = Enhanced Shaders
+
+// Ported by Ivan Danko, 2026-12-03, from Enhanced Shaders ( its Monolith copy,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\common_functions.h; its files name no author ): tonemap,
+// blend_soft and combine_bloom, unchanged except the names ( _es ) and the blend_soft call in
+// combine_bloom_es. SRGBToLinear, LinearTosRGB and tonemap_sRGB come from srgb.h ( included above ),
+// the same file as in Enhanced Shaders.
+// Перенесення з Enhanced Shaders ( копія Monolith,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\common_functions.h; у його файлах автора не вказано ) -
+// Ivan Danko, 2026-12-03: tonemap, blend_soft і combine_bloom без змін, крім назв ( _es ) і виклику
+// blend_soft у combine_bloom_es. SRGBToLinear, LinearTosRGB і tonemap_sRGB - з srgb.h ( підключений
+// вище ), того самого файлу, що й в Enhanced Shaders.
+void        tonemap_es (out float4 low, out float4 high, float3 rgb, float scale)
+{
+	rgb =    	SRGBToLinear(rgb);
+	scale =    	SRGBToLinear(scale);
+	rgb =    	rgb*scale;
+	rgb =    	LinearTosRGB(rgb);
+
+	const float fWhiteIntensity = 11.2;
+
+	low =   float4(tonemap_sRGB(rgb, fWhiteIntensity ), 0);
+	high = 	float4(rgb/def_hdr, 0);
+}
+
+float3 blend_soft_es(float3 a, float3 b)
+{
+	//return 1.0 - (1.0 - a) * (1.0 - b);
+	
+	//gamma correct and inverse tonemap to add bloom
+	a = SRGBToLinear(a); //post tonemap render
+	a = a / max(0.004, 1-a); //inverse tonemap
+	//a = a / max(0.001, 1-a); //inverse tonemap
+	b = SRGBToLinear(b); //bloom
+
+	a += b; //bloom add
+	
+	a = a / (1+a) ; //tonemap
+	
+	a = LinearTosRGB(a);
+	return a;
+}
+
+float4 combine_bloom_es(float3 low, float4 high)    
+{
+	//return	float4(low + high*high.a, 1); //add
+	high.rgb  *= high.a;
+	return	float4(blend_soft_es(low.rgb, high.rgb),1); //screen
+}	
+
 void tonemap( out float4 low, out float4 high, float3 rgb, float scale)
 {
+ // Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap when ssfx_es_tonemap.x = 1 ( see
+ // above ); the game's own tonemap is the else branch, its lines unchanged ( one exit: an early return
+ // makes the compiler warn X4000 )
+ // Змінено (Ivan Danko, 2026-12-03): тонмапінг Enhanced Shaders, коли ssfx_es_tonemap.x = 1 ( див.
+ // вище ); власний тонмапінг гри - гілка else, її рядки без змін ( один вихід: ранній return дає
+ // попередження компілятора X4000 )
+ [branch] if (ssfx_es_tonemap.x > 0.5f)
+ {
+ 	tonemap_es(low, high, rgb, scale);
+ }
+ else
+ {
  rgb = rgb*scale;
 
  const float fWhiteIntensity = 1.7;
@@ -105,11 +188,23 @@ void tonemap( out float4 low, out float4 high, float3 rgb, float scale)
  low = rgb.xyzz;
  high = low/def_hdr; // 8x dynamic range
 */
+ }
 }
 
 float4 combine_bloom( float3 low, float4 high) 
 {
- return float4( low + high*high.a, 1.h );
+ // Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders bloom add when ssfx_es_tonemap.x = 1 ( see
+ // tonemap_es above ); the game's own add is the else branch, its line unchanged but for res ( one
+ // exit: an early return makes the compiler warn X4000 )
+ // Змінено (Ivan Danko, 2026-12-03): додавання блуму Enhanced Shaders, коли ssfx_es_tonemap.x = 1
+ // ( див. tonemap_es вище ); власне додавання гри - гілка else, її рядок без змін, крім res ( один
+ // вихід: ранній return дає попередження компілятора X4000 )
+ float4 res;
+ [branch] if (ssfx_es_tonemap.x > 0.5f)
+ 	res = combine_bloom_es(low, high);
+ else
+ 	res = float4( low + high*high.a, 1.h );
+ return res;
 }
 
 float calc_fogging( float4 w_pos ) 
@@ -186,7 +281,18 @@ float3 calc_reflection( float3 pos_w, float3 norm_w )
 // ever compiled; the #else arm is kept verbatim so the file still matches the donor line for line.
 float3 blend_soft(float3 a, float3 b)
 {
-	return 1.0 - (1.0 - a) * (1.0 - b);
+	// Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders soft blend when ssfx_es_tonemap.x = 1 ( see
+	// tonemap_es above ); the game's own blend is the else branch, its line unchanged but for res ( one
+	// exit: an early return makes the compiler warn X4000 )
+	// Змінено (Ivan Danko, 2026-12-03): м'яке змішування Enhanced Shaders, коли ssfx_es_tonemap.x = 1
+	// ( див. tonemap_es вище ); власне змішування гри - гілка else, її рядок без змін, крім res ( один
+	// вихід: ранній return дає попередження компілятора X4000 )
+	float3 res;
+	[branch] if (ssfx_es_tonemap.x > 0.5f)
+		res = blend_soft_es(a, b);
+	else
+		res = 1.0 - (1.0 - a) * (1.0 - b);
+	return res;
 }
 
 // Screen Space Shaders: two more from the same Monolith file, in the same place it keeps them.

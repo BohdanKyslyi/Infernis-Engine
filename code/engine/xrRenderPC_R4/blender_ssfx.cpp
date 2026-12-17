@@ -146,6 +146,25 @@ void CBlender_ssfx_volumetric_blur::Compile(CBlender_Compile& C) {
         C.r_End();
         break;
 
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 ( "r__vol_depth_cut", r4_rendertarget_phase_ssfx.cpp
+    // ssfx_volumetric_depth_fill ) - the free element 4: the 1/8 depth of the cut of the lamps' volumetric light from
+    // the scene depth ( s_position, read with Load ); no depth test, depth writes on. Without the shader file on disk
+    // the element stays empty and the old path runs
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 ( "r__vol_depth_cut", r4_rendertarget_phase_ssfx.cpp
+    // ssfx_volumetric_depth_fill ) - вільний елемент 4: глибина 1/8 зрізу об'ємного світла ламп з глибини сцени
+    // ( s_position, читання через Load ); без перевірки глибини, запис глибини ввімкнено. Без файлу шейдера на
+    // диску елемент лишається порожнім, і працює старий шлях
+    case 4: {
+        string_path fn;
+        if (!FS.exist(fn, "$game_shaders$", "r3\\ssfx_volumetric_depth", ".ps"))
+            break;
+        C.r_Pass("stub_screen_space", "ssfx_volumetric_depth", FALSE, FALSE, TRUE);
+
+        C.r_dx10Texture("s_position", r2_RT_P);
+        C.r_End();
+        break;
+    }
+
     case 5: // Combine
         C.r_Pass("stub_screen_space", "ssfx_volumetric_combine", FALSE, FALSE, FALSE);
 

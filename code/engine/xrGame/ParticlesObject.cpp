@@ -58,8 +58,10 @@ void CParticlesObject::Init(LPCSTR p_name, IRender_Sector* S, BOOL bAutoRemove) 
 
     dwLastTime = Device.dwTimeGlobal;
     mt_dt = 0;
-    // Written by Ivan Danko, 2026-11-17: FPS plan step 2b - not taken by the render's batch yet
-    // Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS - пачка рендера ще не брала цей ефект
+    // Written by Ivan Danko, 2026-11-17: FPS plan step 2b; edited by Ivan Danko, 2026-12-05: FPS plan step 4e - not
+    // taken by the particle worker yet
+    // Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS; змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS -
+    // потік частинок ще не брав цей ефект
     m_batch_frame = 0;
 }
 
@@ -158,12 +160,20 @@ void CParticlesObject::shedule_Update(u32 _dt) {
     if (m_bDead)
         return;
     u32 dt = Device.dwTimeGlobal - dwLastTime;
-    // Edited by Ivan Danko, 2026-11-17: FPS plan step 2b - an effect the DX11 render's batch took this
-    // frame or the frame before ( BatchUpdate ) is left to that batch: the next drawn frame updates it on
-    // all cores. An effect out of sight is updated here, as before.
-    // Змінено (Ivan Danko, 2026-11-17): крок 2б плану FPS - ефект, який пачка рендера DX11 узяла в цьому
-    // або в попередньому кадрі ( BatchUpdate ), лишається цій пачці: наступний намальований кадр оновить
-    // його на всіх ядрах. Ефект поза полем зору оновлюється тут, як раніше.
+    // Edited by Ivan Danko, 2026-11-17: FPS plan step 2b; edited by Ivan Danko, 2026-12-05: FPS plan step 4e - an
+    // effect the DX11 render took for its update this frame or the frame before ( BatchUpdate ) is left to the
+    // render ( the donor: CParticlesAsync; his decision 2026-12-05: the life time, the place and the removal stay
+    // here ). Edited by Ivan Danko, 2026-12-05: FPS plan step 4f - the render takes the effects drawn in the last
+    // frame ( its particle worker, every frame ) and an effect that comes into view ( at its draw ); the others are
+    // updated here, rarely, by the distance to the camera ( shedule_Scale ), as before step 4e. Without the worker
+    // ( the other renders ) an effect is updated here or where it is drawn, as before.
+    // Змінено (Ivan Danko, 2026-11-17): крок 2б плану FPS; змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS -
+    // ефект, який рендер DX11 брав на оновлення в цьому або попередньому кадрі ( BatchUpdate ), лишається рендеру
+    // ( у донора - CParticlesAsync; його рішення 2026-12-05: час життя, місце й видалення лишаються тут ). Змінено
+    // (Ivan Danko, 2026-12-05): крок 4д плану FPS - рендер бере ефекти, намальовані в попередньому кадрі ( його
+    // потік частинок, щокадру ), і ефект, що входить у кадр ( під час його малювання ); інші оновлюються тут, рідко,
+    // за відстанню до камери ( shedule_Scale ), як до кроку 4ґ. Без потоку ( інші рендери ) ефект оновлюється тут
+    // або там, де його малюють, як раніше.
     if (dt && m_batch_frame && Device.dwFrame - m_batch_frame <= 1)
         dt = 0;
     if (dt) {
@@ -218,16 +228,23 @@ void CParticlesObject::PerformAllTheWork_mt() {
     mt_dt = 0;
 }
 
-// Written by Ivan Danko, 2026-11-17: FPS plan step 2b - the effect's update in the DX11 render's batch on
-// all cores ( xrRenderPC_R4\r4_R_render.cpp ): the same update renderable_Render runs, without its own
-// time measurement ( the render measures the whole batch ). It runs on a task worker or on the main
-// thread; the effects that are not safe there ( child effects, world collisions ) the render keeps on
-// the main thread.
-// Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS - оновлення ефекту в пачці рендера DX11 на всіх
-// ядрах ( xrRenderPC_R4\r4_R_render.cpp ): те саме оновлення, що й у renderable_Render, без власного
-// заміру часу ( рендер заміряє всю пачку ). Виконується в робочому потоці задач або в головному потоці;
-// ефекти, небезпечні там ( дочірні ефекти, зіткнення зі світом ), рендер лишає головному потоку.
+// Written by Ivan Danko, 2026-11-17: FPS plan step 2b; edited by Ivan Danko, 2026-12-05: FPS plan step 4e - the
+// effect's update by the DX11 render's particle worker ( xrRenderPC_R4\r4_R_render.cpp, the donor's
+// CParticlesAsync::UpdateParticle ): the same update renderable_Render ran, without its own time measurement ( the
+// render measures the worker ). It runs on a worker thread; the effects that collide with the world run on the main
+// thread. A dead effect is skipped, as in the donor. Edited by Ivan Danko, 2026-12-05: FPS plan step 4f - the worker
+// runs it only for the effects drawn in the last frame; the render's transparent pass runs it on the main thread for
+// an effect that comes into view, at its draw.
+// Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS; змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS -
+// оновлення ефекту потоком частинок рендера DX11 ( xrRenderPC_R4\r4_R_render.cpp, CParticlesAsync::UpdateParticle
+// донора ): те саме оновлення, що виконував renderable_Render, без власного заміру часу ( рендер міряє потік ).
+// Виконується в робочому потоці; ефекти, що стикаються зі світом, - у головному. Мертвий ефект пропускається, як у
+// донора. Змінено (Ivan Danko, 2026-12-05): крок 4д плану FPS - потік виконує його лише для ефектів, намальованих у
+// попередньому кадрі; прозорий прохід рендера виконує його в головному потоці для ефекту, що входить у кадр, під
+// час його малювання.
 bool CParticlesObject::BatchUpdate() {
+    if (m_bDead)
+        return false;
     m_batch_frame = Device.dwFrame;
     const u32 dt = Device.dwTimeGlobal - dwLastTime;
     if (!dt)
@@ -241,9 +258,13 @@ bool CParticlesObject::BatchUpdate() {
 
 namespace {
 // Written by Ivan Danko, 2026-11-17: FPS plan step 2b - the entry the render calls ( g_ps_batch_update,
-// xrEngine\PS_instance.h ); set while this module is loaded.
-// Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS - точка входу, яку викликає рендер
-// ( g_ps_batch_update, xrEngine\PS_instance.h ); задана, поки цей модуль завантажено.
+// xrEngine\PS_instance.h ); set while this module is loaded. Since FPS plan step 4e ( Ivan Danko, 2026-12-05 ) the
+// DX11 render's particle worker calls it; since step 4f ( Ivan Danko, 2026-12-05 ) also the render's transparent
+// pass, for an effect that comes into view.
+// Створено (Ivan Danko, 2026-11-17): крок 2б плану FPS - вхід, який викликає рендер ( g_ps_batch_update,
+// xrEngine\PS_instance.h ); заданий, поки цей модуль завантажений. З кроку 4ґ плану FPS ( Ivan Danko, 2026-12-05 )
+// його викликає потік частинок рендера DX11; з кроку 4д ( Ivan Danko, 2026-12-05 ) - також прозорий прохід
+// рендера, для ефекту, що входить у кадр.
 bool ps_batch_update(IRenderable* renderable) {
     CParticlesObject* object = dynamic_cast<CParticlesObject*>(renderable);
     return object ? object->BatchUpdate() : false;
@@ -281,6 +302,23 @@ float CParticlesObject::shedule_Scale() {
 
 void CParticlesObject::renderable_Render() {
     VERIFY(renderable.visual);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - while the DX11
+    // render's particle worker is on ( g_ps_worker_post, xrEngine\IGame_Persistent.h ), the effect is only handed to
+    // the render, as in the donor ( ParticlesObject.cpp renderable_Render ), and the render waits for the worker
+    // before it draws particles ( r4_R_render.cpp render_forward ). Edited by Ivan Danko, 2026-12-05: FPS plan step
+    // 4f - the worker updates only the effects drawn in the last frame; the render's transparent pass updates one
+    // that comes into view right before it calls this ( r4_R_render.cpp render_main ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - поки потік
+    // частинок рендера DX11 увімкнений ( g_ps_worker_post, xrEngine\IGame_Persistent.h ), ефект лише передається
+    // рендеру, як у донора ( renderable_Render з ParticlesObject.cpp ), а рендер чекає на потік, перш ніж малювати
+    // частинки ( render_forward з r4_R_render.cpp ). Змінено (Ivan Danko, 2026-12-05): крок 4д плану FPS - потік
+    // оновлює лише ефекти, намальовані в попередньому кадрі; ефект, що входить у кадр, прозорий прохід рендера
+    // оновлює одразу перед цим викликом ( render_main з r4_R_render.cpp ).
+    if (g_ps_worker_post) {
+        ::Render->set_Transform(&renderable.xform);
+        ::Render->add_Visual(renderable.visual);
+        return;
+    }
     u32 dt = Device.dwTimeGlobal - dwLastTime;
     // Edited by Ivan Danko, 2026-11-14: FPS fix step 1 - the effect is updated only when time has
     // passed since its last update, as in Anomaly ( Monolith ParticlesObject.cpp:263-277 ). One

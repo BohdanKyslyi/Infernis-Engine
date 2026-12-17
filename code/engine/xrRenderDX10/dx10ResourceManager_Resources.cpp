@@ -422,6 +422,13 @@ static BOOL dcl_equal(D3DVERTEXELEMENT9* a, D3DVERTEXELEMENT9* b) {
 }
 
 SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's lock ( creationGuard, ResourceManager.h ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // замок донора ( creationGuard, ResourceManager.h ).
+    std::lock_guard<std::recursive_mutex> guard(creationGuard);
+#endif
     // Search equal code
     for (u32 it = 0; it < v_declarations.size(); it++) {
         SDeclaration* D = v_declarations[it];
@@ -445,6 +452,13 @@ SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl) {
 void CResourceManager::_DeleteDecl(const SDeclaration* dcl) {
     if (0 == (dcl->dwFlags & xr_resource_flagged::RF_REGISTERED))
         return;
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's lock ( creationGuard, ResourceManager.h ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // замок донора ( creationGuard, ResourceManager.h ).
+    std::lock_guard<std::recursive_mutex> guard(creationGuard);
+#endif
     if (reclaim(v_declarations, dcl))
         return;
     Msg("! ERROR: Failed to find compiled vertex-declarator");
@@ -560,6 +574,13 @@ void CResourceManager::DBG_VerifyGeoms() {
 
 SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffer* vb,
                                         ID3DIndexBuffer* ib) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's lock ( creationGuard, ResourceManager.h ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // замок донора ( creationGuard, ResourceManager.h ).
+    std::lock_guard<std::recursive_mutex> guard(creationGuard);
+#endif
     R_ASSERT(decl && vb);
 
     SDeclaration* dcl = _CreateDecl(decl);
@@ -583,6 +604,13 @@ SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffe
 }
 SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib) {
     D3DVERTEXELEMENT9 dcl[MAX_FVF_DECL_SIZE];
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's lock ( creationGuard, ResourceManager.h ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // замок донора ( creationGuard, ResourceManager.h ).
+    std::lock_guard<std::recursive_mutex> guard(creationGuard);
+#endif
     CHK_DX(D3DXDeclaratorFromFVF(FVF, dcl));
     SGeometry* g = CreateGeom(dcl, vb, ib);
     return g;
@@ -591,6 +619,13 @@ SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndex
 void CResourceManager::DeleteGeom(const SGeometry* Geom) {
     if (0 == (Geom->dwFlags & xr_resource_flagged::RF_REGISTERED))
         return;
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's lock ( creationGuard, ResourceManager.h ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // замок донора ( creationGuard, ResourceManager.h ).
+    std::lock_guard<std::recursive_mutex> guard(creationGuard);
+#endif
     if (reclaim(v_geoms, Geom))
         return;
     Msg("! ERROR: Failed to find compiled geometry-declaration");

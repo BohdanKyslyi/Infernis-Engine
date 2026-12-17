@@ -29,7 +29,7 @@ private:
 #endif
 
     std::recursive_mutex MT;
-    std::atomic<u32> MT_frame_rendered{ 0 }; // C++11 РђС‚РѕРјР°СЂРЅС–СЃС‚СЊ Р·Р°РјС–СЃС‚СЊ РЅРµР±РµР·РїРµС‡РЅРѕРіРѕ volatile
+    std::atomic<u32> MT_frame_rendered{ 0 }; // C++11 Атомарність замість небезпечного volatile
 
     void Render_DB(CFrustum& base);
 
@@ -52,7 +52,15 @@ public:
         if (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
             return;
 
+#if RENDER == R_R4
+        // Edited by Ivan Danko, 2026-12-03: plan step 3.1 "visibility measurement" - the same work,
+        // the wait for this frame's buffer measured ( HOM.cpp )
+        // Змінено (Ivan Danko, 2026-12-03): крок 3.1 плану "замір видимості" - та сама робота,
+        // очікування буфера цього кадру заміряється ( HOM.cpp )
+        MT_SYNC_measured();
+#else
         MT_RENDER();
+#endif
     }
 
     BOOL visible(vis_data& vis);
@@ -67,16 +75,48 @@ public:
     // world box against this frame's buffer whether the test is on or off ( a box reaching past
     // the buffer's edge counts as visible ). SetLensView: this thread draws the lens view ( one
     // flag per thread: the grass thread keeps its own, always off ).
-    // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-15): РєСЂРѕРє 1 РІРёРїСЂР°РІР»РµРЅРЅСЏ FPS - Р±СѓС„РµСЂ РєР°РґСЂСѓ Р±СѓРґСѓС”С‚СЊСЃСЏ РґР»СЏ
-    // РѕСЃРЅРѕРІРЅРѕРіРѕ РІРёРґСѓ. Р’РёРґ Р»С–РЅР·Рё 3D-РїСЂРёС†С–Р»Сѓ ( С‚Рµ СЃР°РјРµ РѕРєРѕ, РІСѓР¶С‡РёР№ РІРёРґ ) РїРµСЂРµРІС–СЂСЏС”С‚СЊСЃСЏ РїРѕ РЅСЊРѕРјСѓ, РЅРµ
-    // Р·РјС–РЅСЋСЋС‡Рё СЃС‚Р°РЅСѓ РѕСЃРЅРѕРІРЅРѕРіРѕ РІРёРґСѓ, Р° РїСЂРѕС…С–Рґ РїСЂРѕР·РѕСЂРѕРіРѕ РІРёРєРѕСЂРёСЃС‚РѕРІСѓС” Р№РѕРіРѕ С‰Рµ СЂР°Р·. EnableFrame:
-    // РґРѕС‡РµРєР°С‚РёСЃСЏ Р±СѓС„РµСЂР° С†СЊРѕРіРѕ РєР°РґСЂСѓ Р№ СѓРІС–РјРєРЅСѓС‚Рё РїРµСЂРµРІС–СЂРєСѓ, РєРѕР»Рё РІС–РЅ РіРѕС‚РѕРІРёР№. visible_frame:
-    // РїРµСЂРµРІС–СЂРёС‚Рё РєРѕСЂРѕР±РєСѓ Сѓ СЃРІС–С‚С– РїРѕ Р±СѓС„РµСЂСѓ С†СЊРѕРіРѕ РєР°РґСЂСѓ РЅРµР·Р°Р»РµР¶РЅРѕ РІС–Рґ С‚РѕРіРѕ, СѓРІС–РјРєРЅРµРЅРѕ РїРµСЂРµРІС–СЂРєСѓ С‡Рё
-    // РЅС– ( РєРѕСЂРѕР±РєР°, С‰Рѕ РІРёС…РѕРґРёС‚СЊ Р·Р° РєСЂР°Р№ Р±СѓС„РµСЂР°, РІРІР°Р¶Р°С”С‚СЊСЃСЏ РІРёРґРёРјРѕСЋ ). SetLensView: С†РµР№ РїРѕС‚С–Рє РјР°Р»СЋС”
-    // РІРёРґ Р»С–РЅР·Рё ( РѕРєСЂРµРјРёР№ РїСЂР°РїРѕСЂРµС†СЊ РґР»СЏ РєРѕР¶РЅРѕРіРѕ РїРѕС‚РѕРєСѓ: РїРѕС‚С–Рє С‚СЂР°РІРё РјР°С” СЃРІС–Р№, Р·Р°РІР¶РґРё РІРёРјРєРЅРµРЅРёР№ ).
+    // Створено (Ivan Danko, 2026-11-15): крок 1 виправлення FPS - буфер кадру будується для
+    // основного виду. Вид лінзи 3D-прицілу ( те саме око, вужчий вид ) перевіряється по ньому, не
+    // змінюючи стану основного виду, а прохід прозорого використовує його ще раз. EnableFrame:
+    // дочекатися буфера цього кадру й увімкнути перевірку, коли він готовий. visible_frame:
+    // перевірити коробку у світі по буферу цього кадру незалежно від того, увімкнено перевірку чи
+    // ні ( коробка, що виходить за край буфера, вважається видимою ). SetLensView: цей потік малює
+    // вид лінзи ( окремий прапорець для кожного потоку: потік трави має свій, завжди вимкнений ).
     void EnableFrame();
     BOOL visible_frame(const Fbox3& B);
     static void SetLensView(bool on);
+    // Written by Ivan Danko, 2026-12-03: plan step 3.1 "visibility measurement" - MT_SYNC with the
+    // wait for this frame's buffer measured ( HOM.cpp )
+    // Створено (Ivan Danko, 2026-12-03): крок 3.1 плану "замір видимості" - MT_SYNC із заміром
+    // очікування буфера цього кадру ( HOM.cpp )
+    void MT_SYNC_measured();
+    // Written by Ivan Danko, 2026-12-10: culling stage 5, 8d-3b ( HOM.cpp ) - the wait of a test by buffer (a)
+    // ( r4_occ_fine_box ): none once (a) is made for this frame; else the lock of MT_RENDER, which the HOM thread
+    // holds until it has made (a) ( CHOM::Render marks its own buffer ready before (a), so MT_SYNC no longer waits
+    // for (a) ); measured as MT_SYNC_measured; once a frame ( MT_fine_frame: the frame waited for, any thread ).
+    // Створено (Ivan Danko, 2026-12-10): етап 5 відсікання, 8d-3b ( HOM.cpp ) - очікування перевірки буфером (a)
+    // ( r4_occ_fine_box ): немає, щойно (a) зроблено для цього кадру; інакше замок MT_RENDER, який потік HOM тримає,
+    // доки не зробить (a) ( CHOM::Render позначає свій буфер готовим до (a), тож MT_SYNC більше не чекає на (a) );
+    // вимірюється, як MT_SYNC_measured; раз за кадр ( MT_fine_frame: кадр, на який чекали, будь-який потік ).
+    void MT_SYNC_fine();
+    std::atomic<u32> MT_fine_frame{ 0xFFFFFFFFu };
+    // Written by Ivan Danko, 2026-12-08: the culling system, stage 2a-1 ( "r__one_search", r__dsgraph_build.cpp
+    // r4_os_walk ) - the main view's static walk on the task workers. worker_sync: the frame's buffer made ready
+    // once, on the thread that hands the work out, before the workers start ( the sync each test of visible() makes,
+    // MT_SYNC; only while the test is on, as visible() would ). visible_worker: the test of visible( vis_data& ) for
+    // a worker thread, without that sync; lens = LensView() of the thread that hands the work out; the delay after
+    // "visible" comes from a hash of the object and the frame, in the same 10-24 frames, not from ::Random ( the
+    // global generator is not thread-safe ); the test itself is the same.
+    // Створено (Ivan Danko, 2026-12-08): система відсікання, етап 2a-1 ( "r__one_search", r__dsgraph_build.cpp
+    // r4_os_walk ) - статичний обхід основного виду на робочих потоках. worker_sync: буфер кадру готується один
+    // раз, у потоці, що роздає роботу, до старту робочих потоків ( синхронізація, яку робить кожна перевірка
+    // visible(), MT_SYNC; лише коли перевірку ввімкнено, як у visible() ). visible_worker: перевірка visible(
+    // vis_data& ) для робочого потоку, без цієї синхронізації; lens = LensView() потоку, що роздає роботу;
+    // затримка після "видно" береться з хешу об'єкта й кадру, у тих самих 10-24 кадрах, а не з ::Random
+    // ( глобальний генератор не потокобезпечний ); сама перевірка та сама.
+    void worker_sync();
+    BOOL visible_worker(vis_data& vis, bool lens);
+    static bool LensView();
 #endif
 
 #ifdef DEBUG

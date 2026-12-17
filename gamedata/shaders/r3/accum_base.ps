@@ -20,6 +20,22 @@
 	Texture2D s_ssfx_sss;
 #endif
 
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 ( "r__lamp_shadow_cut"; engine xrRenderPC_R4
+// r4_rendertarget_accum_spot.cpp accum_spot ) - the lamp shadow cut. Only for a lamp with a shadow and a filter of
+// more than 1 sample ( r2_sun_quality above low ), and not with the debug mode IE_PBR_STAGE247_LOCAL_SPLIT_MODE.
+// The engine sets the mode lamp_shadow_cut per lamp: 0 = the filter on every pixel, as before; 1 = no filter where
+// the lamp adds exactly 0 whatever the filter gives ( the same picture ); 2 = the test map of the engine.
+// Створено (Ivan Danko, 2026-12-09): план GPU, схема S1 ( "r__lamp_shadow_cut"; рушій xrRenderPC_R4
+// r4_rendertarget_accum_spot.cpp accum_spot ) - пропуск фільтра тіні лампи. Лише для лампи з тінню і фільтром,
+// що має більше за 1 вибірку ( r2_sun_quality вище за низьку ), і не з налагоджувальним режимом
+// IE_PBR_STAGE247_LOCAL_SPLIT_MODE. Рушій задає режим lamp_shadow_cut для кожної лампи: 0 = фільтр на кожному
+// пікселі, як раніше; 1 = без фільтра там, де лампа додає рівно 0 за будь-якого результату фільтра ( та сама
+// картинка ); 2 = карта перевірки рушія.
+#if defined(USE_SHADOW) && defined(SUN_QUALITY) && ( IE_PBR_STAGE247_LOCAL_SPLIT_MODE == 0 )
+#define SSFX_LAMP_SHADOW_CUT
+int lamp_shadow_cut;
+#endif
+
 //////////////////////////////////////////////////////////////////////////////////////////
 // This is the basic primitive used by convex, volumetric lights
 // for example spot-lights, one face of the omni lights, etc.
@@ -169,6 +185,71 @@ else
  float4 P4 = float4( _P.xyz + Offset, 1);
  float4 PS = mul( m_shadow, P4 );
  float s = 1.h;
+#ifdef SSFX_LAMP_SHADOW_CUT
+ // Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 ( "r__lamp_shadow_cut", see the top of the file ). The
+ // lamp adds a product: per channel, light x shadow x lamp texture ( x the lamp's SSS value ). Where light or the
+ // lamp texture is 0 in every channel the output below uses, or where the SSS value is 0, the lamp adds the same bits
+ // whatever the filter gives ( it is finite, 0 .. 1 ), so the filter is skipped there ( [branch] ). The lamp texture
+ // and the SSS value are read first, with the same expressions, outside the branch ( their Sample needs the
+ // neighbour pixels ); the filter reads only with SampleCmpLevelZero and Load, so it may run inside the branch. The
+ // old code is after #else, unchanged.
+ // Створено (Ivan Danko, 2026-12-09): план GPU, схема S1 ( "r__lamp_shadow_cut", див. початок файлу ). Лампа додає
+ // добуток: у кожному каналі світло x тінь x текстура лампи ( x значення SSS лампи ). Там, де світло або текстура
+ // лампи дорівнює 0 у кожному каналі, який бере вихід нижче, або де значення SSS дорівнює 0, лампа додає ті самі
+ // біти за будь-якого результату фільтра ( він скінченний, 0 .. 1 ), тож там фільтр пропускається ( [branch] ).
+ // Текстура лампи і значення SSS читаються спершу, тими самими виразами, поза розгалуженням ( їхній Sample потребує
+ // сусідніх пікселів ); фільтр читає лише через SampleCmpLevelZero і Load, тож може працювати в розгалуженні.
+ // Старий код - після #else, без змін.
+ float4 lightmap= 1.h;
+ #ifdef USE_LMAP
+ float4 lsc_PS = PS; // a copy: the filter reads PS unchanged / копія: фільтр читає PS без змін
+ #ifdef USE_LMAPXFORM
+ lsc_PS.x = dot( P4, m_lmap[0] );
+ lsc_PS.y = dot( P4, m_lmap[1] );
+ #endif
+ lightmap = s_lmap.Sample( smp_rtlinear, lsc_PS.xy / lsc_PS.w );
+ #endif
+
+ float lsc_sss = 1.0f;
+#ifdef SSFX_SSS
+ if (sss_id > -1)
+ {
+     float2 offset = (sss_id < 4 ? float2(0,0) : float2(0.5f,0));
+     float4 SSS_Sample = s_ssfx_sss.Sample( smp_rtlinear, tcProj * float2(0.5f, 1.0f) + offset );
+     lsc_sss = SSS_Sample[sss_id % 4];
+ }
+#endif
+
+ // The channels each output path below uses: PBR and the Enhanced Shaders path rgb ( the alpha of the latter does
+ // not take the shadow ), the plain path all 4
+ // Канали, які бере кожен шлях виходу нижче: PBR і шлях Enhanced Shaders - rgb ( альфа останнього не бере тінь ),
+ // простий шлях - усі 4
+#ifdef SSFX_ENHANCED_SHADERS
+ bool lsc_zero = all( light.rgb == 0.0f || lightmap.rgb == 0.0f );
+#else
+ bool lsc_zero = ( gbd.pbr > 0.5f ) ? all( light.rgb == 0.0f || lightmap.rgb == 0.0f )
+                                    : all( light == 0.0f || lightmap == 0.0f );
+#endif
+ lsc_zero = lsc_zero || ( lsc_sss == 0.0f );
+
+ // Mode 2: the test map of the engine ( r = no filter, g = the lamp drew the pixel )
+ // Режим 2: карта перевірки рушія ( r = без фільтра, g = лампа намалювала піксель )
+ if ( lamp_shadow_cut == 2 )
+     return float4( lsc_zero ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f );
+
+ bool lsc_run = !lsc_zero || ( lamp_shadow_cut == 0 );
+ [branch] if ( lsc_run )
+ {
+     s = shadow( PS );
+ }
+
+#ifdef SSFX_SSS
+ if (sss_id > -1)
+ {
+     s *= lsc_sss;
+ }
+#endif
+#else
  #ifdef USE_SHADOW
  // The USE_SJITTER branch called shadowtest(), which the SSFX shadow.h does not carry - its
  // jittered sampling is folded into shadow_pcss(). The renderer never compiles that branch
@@ -199,6 +280,7 @@ else
      float4 SSS_Sample = s_ssfx_sss.Sample( smp_rtlinear, tcProj * float2(0.5f, 1.0f) + offset );
      s *= SSS_Sample[sss_id % 4];
  }
+#endif
 #endif
 
 #if IE_PBR_STAGE247_LOCAL_SPLIT_MODE == 1

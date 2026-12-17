@@ -30,6 +30,9 @@
 #include "magic_box3.h"
 #include "animation_movement_controller.h"
 #include "../xrengine/xr_collide_form.h"
+// Written by Ivan Danko, 2026-12-09: ruler N-0 - the frame parts ( FP_SPAWN_VISUAL, net_Spawn below )
+// Створено (Ivan Danko, 2026-12-09): замір N-0 - частини кадру ( FP_SPAWN_VISUAL, net_Spawn нижче )
+#include "../xrEngine/frame_parts.h"
 extern MagicBox3 MagicMinBox(int iQuantity, const Fvector* akPoint);
 
 #pragma warning(push)
@@ -230,7 +233,11 @@ BOOL CGameObject::net_Spawn(CSE_Abstract* DC) {
 
     const CSE_Visual* visual = smart_cast<const CSE_Visual*>(E);
     if (visual) {
+        // Written by Ivan Danko, 2026-12-09: ruler N-0 - the visual of a spawned object ( FP_SPAWN_VISUAL; "cpu_frame_stats 1" only )
+        // Створено (Ivan Danko, 2026-12-09): замір N-0 - візуал об'єкта, що з'являється ( FP_SPAWN_VISUAL; лише "cpu_frame_stats 1" )
+        const u64 fp_visual = frame_part_begin();
         cNameVisual_set(visual_name(E));
+        frame_part_end(FP_SPAWN_VISUAL, fp_visual);
         if (visual->flags.test(CSE_Visual::flObstacle)) {
             ISpatial* self = smart_cast<ISpatial*>(this);
             self->spatial.type |= STYPE_OBSTACLE;

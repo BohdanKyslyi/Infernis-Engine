@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "DetailManager.h"
-#include <algorithm> // Р”Р»СЏ std::copy, std::move
+#include <algorithm> // Для std::copy, std::move
 
 void CDetailManager::cache_Initialize() {
     // Centroid
@@ -61,7 +61,7 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D) {
     for (u32 i = 0; i < dm_obj_in_slot; ++i) {
         D->G[i].id = DS.r_id(i);
         
-        // РњРђРљРЎРРњРђР›Р¬РќРђ РћРџРўРРњР†Р—РђР¦Р†РЇ: Range-based С†РёРєР» РґР»СЏ РѕС‡РёС‰РµРЅРЅСЏ РїР°Рј'СЏС‚С–
+        // МАКСИМАЛЬНА ОПТИМІЗАЦІЯ: Range-based цикл для очищення пам'яті
         for (auto* item : D->G[i].items) {
             poolSI.destroy(item);
         }
@@ -96,6 +96,13 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D) {
     D->frame = 0;
 #endif
 
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - this slot changed: its blades in
+    // GPU memory are written again ( xrRenderPC_R4\r4_grass_gpu.cpp )
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - ця комірка змінилася: її травинки в
+    // пам'яті GPU пишуться заново ( xrRenderPC_R4\r4_grass_gpu.cpp )
+    gpu_MarkSlot(D);
+#endif
     if (old_type != stPending) {
         VERIFY(stPending == D->type);
         cache_task.push_back(D);
@@ -144,7 +151,7 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit) {
     
     while (cache_cz != v_z) {
         if (v_z > cache_cz) {
-            // Shift matrix down (z) - РњРђРљРЎРРњРђР›Р¬РќРђ РћРџРўРРњР†Р—РђР¦Р†РЇ: Р—СЃСѓРІ С†С–Р»РёРјРё СЂСЏРґРєР°РјРё
+            // Shift matrix down (z) - МАКСИМАЛЬНА ОПТИМІЗАЦІЯ: Зсув цілими рядками
             cache_cz++;
             Slot* temp_row[dm_cache_line];
             std::copy(std::begin(cache[dm_cache_line - 1]), std::end(cache[dm_cache_line - 1]), std::begin(temp_row));
@@ -159,7 +166,7 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit) {
                 cache_Task(x, 0, cache[0][x]);
             }
         } else {
-            // Shift matrix up (z) - РњРђРљРЎРРњРђР›Р¬РќРђ РћРџРўРРњР†Р—РђР¦Р†РЇ: Р—СЃСѓРІ С†С–Р»РёРјРё СЂСЏРґРєР°РјРё
+            // Shift matrix up (z) - МАКСИМАЛЬНА ОПТИМІЗАЦІЯ: Зсув цілими рядками
             cache_cz--;
             Slot* temp_row[dm_cache_line];
             std::copy(std::begin(cache[0]), std::end(cache[0]), std::begin(temp_row));
@@ -199,8 +206,15 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit) {
             }
         }
 
-        // РњРђРљРЎРРњРђР›Р¬РќРђ РћРџРўРРњР†Р—РђР¦Р†РЇ: O(1) РІРёРґР°Р»РµРЅРЅСЏ РµР»РµРјРµРЅС‚Р° Р· svector (Swap and Pop)
+        // МАКСИМАЛЬНА ОПТИМІЗАЦІЯ: O(1) видалення елемента з svector (Swap and Pop)
         cache_Decompress(cache_task[best_id]);
+#if RENDER == R_R4
+        // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - the slot just unpacked: its
+        // blades go into GPU memory ( xrRenderPC_R4\r4_grass_gpu.cpp )
+        // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - щойно розпакована комірка: її
+        // травинки йдуть у пам'ять GPU ( xrRenderPC_R4\r4_grass_gpu.cpp )
+        gpu_MarkSlot(cache_task[best_id]);
+#endif
         cache_task[best_id] = cache_task.back();
         cache_task.pop_back();
     }

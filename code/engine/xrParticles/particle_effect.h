@@ -9,7 +9,13 @@
 namespace PAPI {
 
 // A effect of particles - Info and an array of Particles
-struct ParticleEffect {
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - as the donor,
+// an effect lives in the manager's map under an intrusive_ptr with an atomic count
+// ( xrCore\intrusive_ptr.h ): a thread that uses it keeps it alive while another one removes it.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - як у донора,
+// ефект живе в таблиці менеджера під intrusive_ptr з атомарним лічильником: потік, що ним
+// користується, тримає його живим, поки інший його прибирає.
+struct ParticleEffect : public intrusive_base_atomic {
     u32 p_count = 0;                 // Number of particles currently existing.
     u32 max_particles = 0;           // Max particles allowed in effect.
     u32 particles_allocated = 0;     // Actual allocated size.
@@ -30,6 +36,16 @@ struct ParticleEffect {
     // лишається 64 байти для інших рендерів). Створюється лише з увімкненою поведінкою Anomaly
     // (psystem.h); nullptr = колір працює, як раніше.
     Fcolor* colors_f = nullptr;
+
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // donor's mParticleRemoveCS ( particle_effect.cpp ): the removal of a particle ( Remove below ) and
+    // the stop that empties the effect ( CParticleManager::StopEffect ) do not run at the same time.
+    // Recursive, as the donor's xrCriticalSection.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // mParticleRemoveCS донора: видалення частинки ( Remove нижче ) і зупинка, що спорожняє ефект
+    // ( CParticleManager::StopEffect ), не виконуються одночасно. Рекурсивний, як xrCriticalSection
+    // донора.
+    static std::recursive_mutex mParticleRemoveCS;
 
 public:
     explicit ParticleEffect(int mp) {
@@ -108,6 +124,12 @@ public:
     }
 
     IC void Remove(int i) {
+        // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+        // donor's lock ( mParticleRemoveCS above ).
+        // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+        // замок донора ( mParticleRemoveCS вище ).
+        std::lock_guard<std::recursive_mutex> RemoveGuard(mParticleRemoveCS);
+
         if (0 == p_count)
             return;
             

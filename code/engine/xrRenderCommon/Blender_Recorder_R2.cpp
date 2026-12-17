@@ -6,6 +6,13 @@
 #include "blenders\Blender.h"
 
 #include "dxRenderDeviceRender.h"
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - the names of the GPU copies of the grass
+// vertex shaders ( grass_gpu_twin_vs in r_Pass below )
+// Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - імена GPU-копій вершинних шейдерів трави
+// ( grass_gpu_twin_vs у r_Pass нижче )
+#include "xrRenderPC_R4/r4_grass_gpu.h"
+#endif
 
 void fix_texture_name(LPSTR fn);
 
@@ -24,8 +31,30 @@ void CBlender_Compile::r_Pass(LPCSTR _vs, LPCSTR _ps, bool bFog, BOOL bZtest, BO
     PassSET_LightFog(FALSE, bFog);
 
     // Create shaders
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - while CDetailManager::gpu_Load makes
+    // the shadow twins of the grass shaders, a grass pixel shader is taken as its shadow pixel shader ( the shape of a
+    // blade only ); at any other time the name itself ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps ). The other
+    // renders keep the line after #else
+    // Змінено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - поки CDetailManager::gpu_Load робить
+    // тіньових двійників шейдерів трави, піксельний шейдер трави береться як його тіньовий піксельний шейдер ( лише
+    // форма травинки ); у будь-який інший час - сама назва ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps ).
+    // Інші рендери лишають рядок після #else
+    SPS* ps = DEV->_CreatePS(grass_gpu_twin_ps(_ps, _vs));
+#else
     SPS* ps = DEV->_CreatePS(_ps);
+#endif
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - while CDetailManager::gpu_Load makes
+    // the GPU twins of the grass shaders, a grass vertex shader is taken as its GPU copy; at any other time the name
+    // itself ( xrRenderPC_R4\r4_grass_gpu.cpp ). The other renders keep the line after #else
+    // Змінено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - поки CDetailManager::gpu_Load робить
+    // GPU-двійників шейдерів трави, вершинний шейдер трави береться як його GPU-копія; у будь-який інший час - саме
+    // ім'я ( xrRenderPC_R4\r4_grass_gpu.cpp ). Інші рендери лишають рядок після #else
+    SVS* vs = DEV->_CreateVS(grass_gpu_twin_vs(_vs));
+#else
     SVS* vs = DEV->_CreateVS(_vs);
+#endif
     dest.ps = ps;
     dest.vs = vs;
 #if defined(USE_DX10) || defined(USE_DX11)
@@ -45,6 +74,14 @@ void CBlender_Compile::r_Pass(LPCSTR _vs, LPCSTR _ps, bool bFog, BOOL bZtest, BO
         RS.SetTSS(0, D3DTSS_COLOROP, D3DTOP_DISABLE);
         RS.SetTSS(0, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
     }
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - a pass of a shadow twin of a grass
+    // shader writes no colour ( as the shadow elements of the game's shaders, blender_deffer_aref.cpp )
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - прохід тіньового двійника шейдера трави
+    // не пише колір ( як тіньові елементи шейдерів гри, blender_deffer_aref.cpp )
+    if (grass_gpu_twin_shadow(_vs, _ps))
+        r_ColorWriteEnable(false, false, false, false);
+#endif
 }
 
 void CBlender_Compile::r_Constant(LPCSTR name, R_constant_setup* s) {

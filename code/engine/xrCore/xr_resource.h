@@ -2,6 +2,12 @@
 #define xr_resourceH
 #pragma once
 
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a -
+// _InterlockedExchangeAdd for the resource count ( resptr_base below ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+// _InterlockedExchangeAdd для лічильника ресурсу ( resptr_base нижче ).
+#include <intrin.h>
+
 // resource itself, the base class for all derived resources
 class XRCORE_API xr_resource {
 public:
@@ -41,23 +47,35 @@ protected:
 
 protected:
     // ref-counting
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // count changes in one indivisible processor step, as the donor's xr_atomic_u32 does: particles
+    // updated on another core take and release the same shaders and geometry while the main thread does
+    // the same, and two plain "++" / "--" at one moment lose one change ( a resource deleted while it is
+    // used, or never deleted ). _InterlockedExchangeAdd is the call MSVC's std::atomic makes for a 4-byte
+    // count; the count itself stays u32, so every renderer and file that reads it is unchanged.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // лічильник змінюється одним неподільним кроком процесора, як xr_atomic_u32 донора: частинки, що
+    // оновлюються на іншому ядрі, беруть і звільняють ті самі шейдери й геометрію, поки головний потік
+    // робить те саме, і два звичайні "++" / "--" в одну мить гублять одну зміну ( ресурс видалено, коли
+    // він ще потрібен, або не видалено ніколи ). _InterlockedExchangeAdd - той виклик, який робить
+    // std::atomic у MSVC для 4-байтового лічильника; сам лічильник лишається u32, тож усі рендери й
+    // файли, що його читають, не змінюються.
     void _inc() {
         if (0 == p_)
             return;
-        p_->dwReference++;
+        _InterlockedExchangeAdd(reinterpret_cast<volatile long*>(&p_->dwReference), 1);
     }
     void _dec() {
         if (0 == p_)
             return;
-        p_->dwReference--;
-        if (0 == p_->dwReference)
+        if (1 == _InterlockedExchangeAdd(reinterpret_cast<volatile long*>(&p_->dwReference), -1))
             xr_delete(p_);
     }
 
 public:
     ICF void _set(T* rhs) {
         if (0 != rhs)
-            rhs->dwReference++;
+            _InterlockedExchangeAdd(reinterpret_cast<volatile long*>(&rhs->dwReference), 1);
         _dec();
         p_ = rhs;
     }

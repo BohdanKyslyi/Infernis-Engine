@@ -78,8 +78,10 @@ void CRenderTarget::phase_bloom() {
 
     // Transfer into Bloom1
     {
-        float _w = float(Device.dwWidth);
-        float _h = float(Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float _w = float(r4_scale_w());
+        float _h = float(r4_scale_h());
         float _2w = _w / 2;
         float tw = BLOOM_size_X;
         float _2h = _h / 2;
@@ -356,7 +358,9 @@ void CRenderTarget::phase_bloom() {
 
             // Perform filtering
             Fvector4 w0, w1;
-            float kernel = ps_r2_ls_bloom_kernel_g * float(Device.dwHeight) / float(Device.dwWidth);
+            // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+            // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+            float kernel = ps_r2_ls_bloom_kernel_g * float(r4_scale_h()) / float(r4_scale_w());
             CalcGauss_wave(w0, w1, kernel, kernel / 3.f, ps_r2_ls_bloom_kernel_scale);
             u_setrt(rt_Bloom_1, NULL, NULL, NULL); // No need for ZBuffer at all
             RCache.set_Element(s_bloom->E[2]);

@@ -947,8 +947,12 @@ void CRenderTarget::CaptureScopeLens() {
     RCache.set_RT(nullptr, 0);
     RCache.set_RT(nullptr, 1);
     RCache.set_RT(nullptr, 2);
-    HW.pDevice->CopyResource(rt_ScopeLens->pTexture->surface_get(),
-                             rt_Generic_0->pTexture->surface_get());
+    // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+    // reference that nothing released ( a leak each time this ran ); it is the same texture.
+    // Змінено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додає
+    // посилання, яке ніхто не звільняв ( витік при кожному виконанні ); це та сама текстура.
+    HW.pDevice->CopyResource(rt_ScopeLens->pSurface,
+                             rt_Generic_0->pSurface);
     dwAccumulatorClearMark = 0;
 }
 

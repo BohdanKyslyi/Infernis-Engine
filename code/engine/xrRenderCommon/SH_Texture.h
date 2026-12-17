@@ -37,6 +37,18 @@ public:
     // is unchanged.
     bool LoadPlainBegin();
     void LoadPlainEnd(ID3DBaseTexture* surface, u32 mem);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( "r__smap_pair", CRenderTarget::smap_pair_swap ) -
+    // this texture and the other one swap their GPU surface, its description and its shader view ( two textures of
+    // the same size and format: the lamps' two shadow atlases )
+    // Створено (Ivan Danko, 2026-12-09): план GPU, проєкт S4 ( "r__smap_pair", CRenderTarget::smap_pair_swap ) - ця
+    // текстура та інша обмінюються поверхнею GPU, її описом і її виглядом для шейдера ( дві текстури одного розміру
+    // й формату: два атласи тіней ламп )
+    void surface_swap(CTexture* other) {
+        std::swap(pSurface, other->pSurface);
+        std::swap(desc_cache, other->desc_cache);
+        std::swap(desc, other->desc);
+        std::swap(m_pSRView, other->m_pSRView);
+    }
 #endif
 
     void surface_set(ID3DBaseTexture* surf);

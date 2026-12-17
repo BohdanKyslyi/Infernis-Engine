@@ -196,7 +196,7 @@
 		<text>Grass Distance</text>
 	</string>
 	<string id="ui_sss_x_grass_dist_desc">
-		<text>How far away grass is drawn, in metres. Applies at once. The largest value is 152. Engine default: 152.</text>
+		<text>How far away grass is drawn, in metres. Applies at once. The largest value is 250. Engine default: 152.</text>
 	</string>
 	<string id="ui_sss_x_ray_mode">
 		<text>Sun shafts mode</text>
@@ -215,6 +215,45 @@
 	</string>
 	<string id="ui_sss_x_ray_mode_combined">
 		<text>Both</text>
+	</string>
+
+	<!-- The "Grass shadows" check box of the shadow cascades page - Ivan Danko, 2026-12-07 ( ui_sss_menu_data.script ) -->
+	<!-- Галочка «Тіні від трави» сторінки каскадів тіней - Ivan Danko, 2026-12-07 ( ui_sss_menu_data.script ) -->
+	<string id="ui_sss_grass_shw_enable">
+		<text>Grass shadows</text>
+	</string>
+	<string id="ui_sss_grass_shw_enable_desc">
+		<text>Switches the grass shadows on and off. Off: the grass casts no shadows from the sun or from lamps, and the grass shadow settings below change nothing. Applies at once. Default: on.</text>
+	</string>
+
+	<!-- The "Presets" list - Ivan Danko, 2026-12-02 ( ui_sss_menu.script, ui_sss_presets.script ) -->
+	<!-- Список «Пресети» - Ivan Danko, 2026-12-02 ( ui_sss_menu.script, ui_sss_presets.script ) -->
+	<string id="ui_sss_presets">
+		<text>Presets</text>
+	</string>
+	<string id="ui_sss_preset_low">
+		<text>Low</text>
+	</string>
+	<string id="ui_sss_preset_medium">
+		<text>Medium</text>
+	</string>
+	<string id="ui_sss_preset_high">
+		<text>High</text>
+	</string>
+	<string id="ui_sss_preset_ultra">
+		<text>Ultra</text>
+	</string>
+	<string id="ui_sss_preset_done">
+		<text>The preset is applied to the quality settings of every section. The strength and the colour of the effects do not change. Press "Apply" to keep it or "Cancel" to go back to the previous values. Settings marked * need a restart of the game.</text>
+	</string>
+
+	<!-- The "Optimization and FPS" switch of the "x" page - Ivan Danko, 2026-12-10 ( ui_sss_fps_switch.script ) -->
+	<!-- Вимикач «Оптимізація та FPS» сторінки «x» - Ivan Danko, 2026-12-10 ( ui_sss_fps_switch.script ) -->
+	<string id="ui_sss_fps_switch">
+		<text>Optimization and FPS</text>
+	</string>
+	<string id="ui_sss_fps_switch_desc">
+		<text>Do not turn off: for tests only. Switches all our FPS features on and off together: the culling system, the grass on the GPU, the savings in the lamps' light and shadows, the particles and the tasks on all cores. Off: the engine works as it did before these features, for a "before / after" comparison. Applies at once. If a save was loaded with the box off, the grass on the GPU starts after the save is loaded again. Default: on.</text>
 	</string>
 
 </string_table>

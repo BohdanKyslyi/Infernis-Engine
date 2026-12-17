@@ -929,28 +929,38 @@ static LPCSTR ssfx_profile_shared_cmds[] = {
     "r__show_fps", "r__show_fps_pos",
     // Edited by Ivan Danko, 2026-11-17: FPS plan step 2b - the particles' update on all cores is the
     // machine's, not the graphics' - one value
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS - РѕРЅРѕРІР»РµРЅРЅСЏ С‡Р°СЃС‚РёРЅРѕРє РЅР° РІСЃС–С… СЏРґСЂР°С… - СЃРїСЂР°РІР°
-    // РјР°С€РёРЅРё, Р° РЅРµ РіСЂР°С„С–РєРё - РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ
+    // Змінено (Ivan Danko, 2026-11-17): крок 2б плану FPS - оновлення частинок на всіх ядрах - справа
+    // машини, а не графіки - одне значення
     "mt_particles",
     // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 - the grass on all cores is the machine's, not the
     // graphics' - one value
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 3 РїР»Р°РЅСѓ FPS - С‚СЂР°РІР° РЅР° РІСЃС–С… СЏРґСЂР°С… - СЃРїСЂР°РІР° РјР°С€РёРЅРё, Р° РЅРµ
-    // РіСЂР°С„С–РєРё - РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ
+    // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS - трава на всіх ядрах - справа машини, а не
+    // графіки - одне значення
     "mt_grass",
+    // Written by Ivan Danko, 2026-12-11: step 1.1 - the NPC scheduler's thread is the machine's, not the
+    // graphics' - one value
+    // Створено (Ivan Danko, 2026-12-11): крок 1.1 - потік планувальника NPC - справа машини, а не графіки -
+    // одне значення
+    "mt_scheduler",
+    // Written by Ivan Danko, 2026-12-11: step 1.2 - the AI vision's ray tests on all cores are the machine's, not the
+    // graphics' - one value
+    // Створено (Ivan Danko, 2026-12-11): крок 1.2 - перевірки променями зору ШІ на всіх ядрах - справа машини, а не
+    // графіки - одне значення
+    "ai_mt_vision",
     // Edited by Ivan Danko, 2026-11-18: item 9 stage F - the settings of the "Engine settings" window are
     // the machine's, not the graphics' - one value for both profiles: the test mode, the textures and the
     // shaders on all cores at load ( DX11 ), the particles' update rate ( DX11 ), the tracers; and the
     // enemy manager's cache ( console only )
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - РЅР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ РІС–РєРЅР° "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ" - СЃРїСЂР°РІР°
-    // РјР°С€РёРЅРё, Р° РЅРµ РіСЂР°С„С–РєРё - РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ РґР»СЏ РѕР±РѕС… РїСЂРѕС„С–Р»С–РІ: СЂРµР¶РёРј С‚РµСЃС‚Сѓ, С‚РµРєСЃС‚СѓСЂРё Р№ С€РµР№РґРµСЂРё РЅР° РІСЃС–С…
-    // СЏРґСЂР°С… РїС–Рґ С‡Р°СЃ Р·Р°РІР°РЅС‚Р°Р¶РµРЅРЅСЏ ( DX11 ), С‡Р°СЃС‚РѕС‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С‡Р°СЃС‚РёРЅРѕРє ( DX11 ), С‚СЂР°СЃРµСЂРё; С– РєРµС€ РјРµРЅРµРґР¶РµСЂР°
-    // РІРѕСЂРѕРіС–РІ ( Р»РёС€Рµ РєРѕРЅСЃРѕР»СЊ )
+    // Змінено (Ivan Danko, 2026-11-18): пункт 9 етап F - налаштування вікна "Налаштування рушія" - справа
+    // машини, а не графіки - одне значення для обох профілів: режим тесту, текстури й шейдери на всіх
+    // ядрах під час завантаження ( DX11 ), частота оновлення частинок ( DX11 ), трасери; і кеш менеджера
+    // ворогів ( лише консоль )
     "cpu_test_mode", "r__mt_textures", "r__shader_prebuild", "particle_update_mod", "g_use_tracers",
     "render_short_tracers", "allow_silencer_hide_tracer", "g_enemy_manager_useful_cache_time",
     // Edited by Ivan Danko, 2026-11-18: FPS plan step 2 - the footstep particle distance of the
     // "Particles" page - one value
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - РґР°Р»СЊРЅС–СЃС‚СЊ С‡Р°СЃС‚РёРЅРѕРє РєСЂРѕРєС–РІ Р·С– СЃС‚РѕСЂС–РЅРєРё
-    // "Р§Р°СЃС‚РёРЅРєРё" - РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ
+    // Змінено (Ivan Danko, 2026-11-18): крок 2 плану FPS - дальність частинок кроків зі сторінки
+    // "Частинки" - одне значення
     "step_particle_distance", nullptr};
 
 // The SSS settings that do not start with "ssfx_": the ones SSS added to the engine, set by its
@@ -1025,8 +1035,8 @@ static bool ssfx_profile_read(LPCSTR full, xr_vector<xr_string>& lines) {
 
 // Written by Ivan Danko, 2026-11-18: item 9 stage F - whether a profile's lines hold the command ( the
 // first word of a line, ssfx_profile_word )
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - С‡Рё С” РІ СЂСЏРґРєР°С… РїСЂРѕС„С–Р»СЋ С†СЏ РєРѕРјР°РЅРґР° ( РїРµСЂС€Рµ СЃР»РѕРІРѕ
-// СЂСЏРґРєР°, ssfx_profile_word )
+// Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - чи є в рядках профілю ця команда ( перше слово
+// рядка, ssfx_profile_word )
 static bool ssfx_profile_has(const xr_vector<xr_string>& lines, LPCSTR name) {
     string64 word;
     for (const xr_string& line : lines) {
@@ -1058,9 +1068,9 @@ static void ssfx_profile_share(LPCSTR from, LPCSTR to, LPCSTR switch_line, LPCST
         // Edited by Ivan Danko, 2026-11-18: item 9 stage F - a shared line of "to" gives way only to the
         // same command of "from": a command "from" does not hold ( a DX11 one after a game on another
         // renderer ) keeps its value in "to" ( was: dropped, the value lost )
-        // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - СЃРїС–Р»СЊРЅРёР№ СЂСЏРґРѕРє "to" РїРѕСЃС‚СѓРїР°С”С‚СЊСЃСЏ Р»РёС€Рµ С‚С–Р№
-        // СЃР°РјС–Р№ РєРѕРјР°РЅРґС– Р· "from": РєРѕРјР°РЅРґР°, СЏРєРѕС— "from" РЅРµ РјР°С” ( РєРѕРјР°РЅРґР° DX11 РїС–СЃР»СЏ РіСЂРё РЅР° С–РЅС€РѕРјСѓ СЂРµРЅРґРµСЂС– ),
-        // Р·Р±РµСЂС–РіР°С” СЃРІРѕС” Р·РЅР°С‡РµРЅРЅСЏ РІ "to" ( Р±СѓР»Рѕ: РІС–РґРєРёРґР°Р»Р°СЃСЏ, Р·РЅР°С‡РµРЅРЅСЏ РІС‚СЂР°С‡Р°Р»РѕСЃСЏ )
+        // Змінено (Ivan Danko, 2026-11-18): пункт 9 етап F - спільний рядок "to" поступається лише тій
+        // самій команді з "from": команда, якої "from" не має ( команда DX11 після гри на іншому рендері ),
+        // зберігає своє значення в "to" ( було: відкидалася, значення втрачалося )
         if (ssfx_profile_listed(word, ssfx_profile_shared_cmds) && ssfx_profile_has(src_lines, word))
             continue;
         if (drop_switch && 0 == xr_strcmp(word, "ssfx_enable"))
@@ -1752,11 +1762,11 @@ public:
 // frame measurement ( cpu_frame_stats ), the task system's line every 5 s ( device.cpp ) and the shader
 // build line after each level load ( x_ray.cpp, DX11 ); "cpu_test_mode 0" turns the measurement off.
 // Saved: a start with it on measures at once. Both profiles keep one value ( ssfx_profile_shared_cmds ).
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - "Р РµР¶РёРј С‚РµСЃС‚Сѓ" РІС–РєРЅР° "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ": РѕРґРёРЅ
-// РІРёРјРёРєР°С‡ РґР»СЏ Р·Р°СЃРѕР±С–РІ С‚РµСЃС‚Сѓ, С‰РѕР± Р¶РѕРґРµРЅ РЅРµ С‚СЂРµР±Р° Р±СѓР»Рѕ РІРІРѕРґРёС‚Рё РІ РєРѕРЅСЃРѕР»СЊ. "cpu_test_mode 1" РІРјРёРєР°С” Р·Р°РјС–СЂ
-// РєР°РґСЂСѓ ( cpu_frame_stats ), СЂСЏРґРѕРє СЃРёСЃС‚РµРјРё Р·Р°РґР°С‡ СЂР°Р· РЅР° 5 СЃ ( device.cpp ) С– СЂСЏРґРѕРє Р·Р±РёСЂР°РЅРЅСЏ С€РµР№РґРµСЂС–РІ
-// РїС–СЃР»СЏ РєРѕР¶РЅРѕРіРѕ Р·Р°РІР°РЅС‚Р°Р¶РµРЅРЅСЏ СЂС–РІРЅСЏ ( x_ray.cpp, DX11 ); "cpu_test_mode 0" РІРёРјРёРєР°С” Р·Р°РјС–СЂ. Р—Р±РµСЂС–РіР°С”С‚СЊСЃСЏ:
-// Р·Р°РїСѓСЃРє Р· СѓРІС–РјРєРЅРµРЅРёРј СЂРµР¶РёРјРѕРј РѕРґСЂР°Р·Сѓ Р·Р°РјС–СЂСЏС”. РћР±РёРґРІР° РїСЂРѕС„С–Р»С– РјР°СЋС‚СЊ РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ
+// Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - "Режим тесту" вікна "Налаштування рушія": один
+// вимикач для засобів тесту, щоб жоден не треба було вводити в консоль. "cpu_test_mode 1" вмикає замір
+// кадру ( cpu_frame_stats ), рядок системи задач раз на 5 с ( device.cpp ) і рядок збирання шейдерів
+// після кожного завантаження рівня ( x_ray.cpp, DX11 ); "cpu_test_mode 0" вимикає замір. Зберігається:
+// запуск з увімкненим режимом одразу заміряє. Обидва профілі мають одне значення
 // ( ssfx_profile_shared_cmds ).
 ENGINE_API int ps_cpu_test_mode = 0;
 
@@ -1789,12 +1799,42 @@ public:
 // ( xrRenderDX10\dx10DetailManager_VS.cpp ); "mt_grass 0": the drawing thread works out each blade
 // itself, as before - to compare. The other renders do not use it. It takes effect at once. Both
 // profiles keep one value ( ssfx_profile_shared_cmds ).
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 3 РїР»Р°РЅСѓ FPS "С‚СЂР°РІР° РЅР° РІСЃС–С… СЏРґСЂР°С…". "mt_grass 1"
-// ( Р·Р° Р·Р°РјРѕРІС‡СѓРІР°РЅРЅСЏРј ): СЂРµРЅРґРµСЂ DX11 СЂР°С…СѓС” С‚СЂР°РІРёРЅРєРё РЅР° РІСЃС–С… СЏРґСЂР°С…, РїРµСЂС€ РЅС–Р¶ С—С… РјР°Р»СЋРІР°С‚Рё
-// ( xrRenderDX10\dx10DetailManager_VS.cpp ); "mt_grass 0": РїРѕС‚С–Рє РјР°Р»СЋРІР°РЅРЅСЏ СЃР°Рј СЂР°С…СѓС” РєРѕР¶РЅСѓ С‚СЂР°РІРёРЅРєСѓ,
-// СЏРє СЂР°РЅС–С€Рµ, - РґР»СЏ РїРѕСЂС–РІРЅСЏРЅРЅСЏ. Р†РЅС€С– СЂРµРЅРґРµСЂРё Р№РѕРіРѕ РЅРµ РІРёРєРѕСЂРёСЃС‚РѕРІСѓСЋС‚СЊ. Р”С–С” РѕРґСЂР°Р·Сѓ. РћР±РёРґРІР° РїСЂРѕС„С–Р»С– РјР°СЋС‚СЊ
-// РѕРґРЅРµ Р·РЅР°С‡РµРЅРЅСЏ ( ssfx_profile_shared_cmds ).
+// Створено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах". "mt_grass 1"
+// ( за замовчуванням ): рендер DX11 рахує травинки на всіх ядрах, перш ніж їх малювати
+// ( xrRenderDX10\dx10DetailManager_VS.cpp ); "mt_grass 0": потік малювання сам рахує кожну травинку,
+// як раніше, - для порівняння. Інші рендери його не використовують. Діє одразу. Обидва профілі мають
+// одне значення ( ssfx_profile_shared_cmds ).
 ENGINE_API int ps_mt_grass = 1;
+
+// Written by Ivan Danko, 2026-12-11: step 1.1 "the NPC scheduler on the secondary thread". "mt_scheduler 0": the
+// scheduler runs on the main thread, as before. "1" ( the default ): the realtime objects and the particles update
+// on the main thread, all other scheduled objects ( the NPCs, the monsters, the items ) on the secondary thread
+// while the main thread draws, the Monolith MT way. "2": as 1, and the secondary thread's time is the room the last
+// frame's render left it. Run 60 ( 40 NPCs in a fight ): 0 = 30.5 FPS, 1 = 41.4 FPS, 2 = 38.7 FPS, so 1 is the
+// default. It takes effect at the next frame. Both profiles keep one value ( ssfx_profile_shared_cmds ). The code:
+// xrSheduler.cpp, device.cpp.
+// Створено (Ivan Danko, 2026-12-11): крок 1.1 "планувальник NPC у другому потоці". "mt_scheduler 0": планувальник
+// працює в головному потоці, як раніше. "1" ( за замовчуванням ): об'єкти реального часу й частинки оновлюються в
+// головному потоці, усі інші об'єкти планувальника ( NPC, монстри, предмети ) - у другому потоці, поки головний
+// потік малює, як у Monolith MT. "2": як 1, і час другого потоку - це місце, яке йому залишив рендер попереднього
+// кадру. Прогін 60 ( 40 NPC у бою ): 0 = 30.5 FPS, 1 = 41.4 FPS, 2 = 38.7 FPS, тож 1 - за замовчуванням. Діє з
+// наступного кадру. Обидва профілі мають одне значення ( ssfx_profile_shared_cmds ). Код: xrSheduler.cpp,
+// device.cpp.
+int ps_mt_scheduler = 1;
+
+// Written by Ivan Danko, 2026-12-11: step 1.2 "the AI vision as tasks". "ai_mt_vision 1": the ray tests of the vision
+// of an NPC, a monster, the actor and the car ( CustomMonster.cpp, vision_client.cpp ) run in pieces on the task
+// system's workers, and the thread of the update runs pieces too until all are done ( xrEngine\Feel_Vision.cpp
+// o_trace, a list of 16 objects or more ). "0" ( the default, for the A/B test ): on the update's thread, as before.
+// It takes effect at the next trace. Both profiles keep one value ( ssfx_profile_shared_cmds ). "cpu_frame_stats 1":
+// the line "* AI vision tasks".
+// Створено (Ivan Danko, 2026-12-11): крок 1.2 "зір ШІ як задачі". "ai_mt_vision 1": перевірки променями зору NPC,
+// монстра, актора й машини ( CustomMonster.cpp, vision_client.cpp ) йдуть шматками на робочих потоках системи
+// задач, а потік оновлення теж виконує шматки, доки все не готово ( xrEngine\Feel_Vision.cpp o_trace, список з 16
+// об'єктів або більше ). "0" ( за замовчуванням, для порівняння A/B ): у потоці оновлення, як раніше. Діє з
+// наступного трасування. Обидва профілі мають одне значення ( ssfx_profile_shared_cmds ). "cpu_frame_stats 1":
+// рядок "* AI vision tasks".
+int ps_ai_mt_vision = 0;
 
 // Item 9 stage B: the task system's counters since the last call, one line in the log. A tool:
 // no value, nothing saved.
@@ -1837,13 +1877,29 @@ void CCC_Register() {
 #endif // DEBUG
 
     // Edited by Ivan Danko, 2026-11-17: FPS plan step 2b - "mt_particles" in every build ( was: DEBUG
-    // only ): on = the DX11 render updates the particles of a view in one batch on all cores
-    // ( xrRenderPC_R4\r4_R_render.cpp ), off = each effect is updated where it is met, as before. The
-    // other renders do not use it.
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS - "mt_particles" Сѓ РєРѕР¶РЅС–Р№ Р·Р±С–СЂС†С– ( Р±СѓР»Рѕ:
-    // Р»РёС€Рµ DEBUG ): СѓРІС–РјРєРЅРµРЅРѕ = СЂРµРЅРґРµСЂ DX11 РѕРЅРѕРІР»СЋС” С‡Р°СЃС‚РёРЅРєРё РІРёРґСѓ РѕРґРЅС–С”СЋ РїР°С‡РєРѕСЋ РЅР° РІСЃС–С… СЏРґСЂР°С…
-    // ( xrRenderPC_R4\r4_R_render.cpp ), РІРёРјРєРЅРµРЅРѕ = РєРѕР¶РµРЅ РµС„РµРєС‚ РѕРЅРѕРІР»СЋС”С‚СЊСЃСЏ С‚Р°Рј, РґРµ Р№РѕРіРѕ Р·СѓСЃС‚СЂС–Р»Рё, СЏРє
-    // СЂР°РЅС–С€Рµ. Р†РЅС€С– СЂРµРЅРґРµСЂРё Р№РѕРіРѕ РЅРµ РІРёРєРѕСЂРёСЃС‚РѕРІСѓСЋС‚СЊ.
+    // only ). Edited by Ivan Danko, 2026-12-05: FPS plan step 4e - on = the DX11 render's particle worker
+    // ( ported from Monolith MT, xrRenderPC_R4\r4_R_render.cpp ) updates the particles of a frame as one task on
+    // a worker thread, from the end of the frame update to the transparent pass ( the effects that collide with
+    // the world: on the main thread ); off = the same update runs on the main thread at the end of the frame
+    // update. Edited by Ivan Danko, 2026-12-05: FPS plan step 4f ( his choice 2026-12-05: keep step 4e, update the
+    // effects that are not seen rarely, by the distance ) - the worker and the main thread update only the effects
+    // drawn in the last frame; the others are updated by the scheduler, rarely, by the distance to the camera, as
+    // before step 4e, and an effect that comes into view is updated at its draw. The particle geometry of step 2b
+    // part B was taken out on 2026-12-05 ( no gain in his test of step 4e ). Edited by Ivan Danko, 2026-12-10: it
+    // is back as the DX11 render's command "mt_particles_geom" ( xrRender_console.cpp; his test 2026-12-10, the
+    // same view: 48.5 -> 54.6 FPS ). The other renders do not use "mt_particles".
+    // Змінено (Ivan Danko, 2026-11-17): крок 2б плану FPS - "mt_particles" у кожній збірці ( було:
+    // лише DEBUG ). Змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - увімкнено = потік частинок рендера DX11
+    // ( перенесено з Monolith MT, xrRenderPC_R4\r4_R_render.cpp ) оновлює частинки кадру одним завданням у робочому
+    // потоці, від кінця оновлення кадру до прозорого проходу ( ефекти, що стикаються зі світом, - у головному
+    // потоці ); вимкнено = те саме оновлення виконується в головному потоці в кінці оновлення кадру. Змінено
+    // (Ivan Danko, 2026-12-05): крок 4д плану FPS ( його вибір 2026-12-05: лишити крок 4ґ, ефекти, яких не видно,
+    // оновлювати рідко, за відстанню ) - потік і головний потік оновлюють лише ефекти, намальовані в попередньому
+    // кадрі; інші оновлює планувальник, рідко, за відстанню до камери, як до кроку 4ґ, а ефект, що входить у кадр,
+    // оновлюється під час свого малювання. Геометрію частинок частини B кроку 2б прибрано 2026-12-05 ( без виграшу
+    // в його тесті кроку 4ґ ). Змінено (Ivan Danko, 2026-12-10): вона повернулася як команда рендера DX11
+    // "mt_particles_geom" ( xrRender_console.cpp; його тест 2026-12-10, той самий вид: 48.5 -> 54.6 FPS ). Інші
+    // рендери "mt_particles" не використовують.
     CMD3(CCC_Mask, "mt_particles", &psDeviceFlags, mtParticles);
 
 #ifdef DEBUG
@@ -1881,7 +1937,19 @@ void CCC_Register() {
     CMD3(CCC_Mask, "rs_fullscreen", &psDeviceFlags, rsFullscreen);
     CMD3(CCC_Mask, "rs_refresh_60hz", &psDeviceFlags, rsRefresh60hz);
     CMD3(CCC_Mask, "rs_stats", &psDeviceFlags, rsStatistic);
-    CMD4(CCC_Float, "rs_vis_distance", &psVisDistance, 0.4f, 1.5f);
+    // Edited by Ivan Danko, 2026-12-03: his choice A ( view distance ) - the maximum is 1.0 ( was 1.5 ).
+    // At 1.0 the weather's far plane already ends with its fog ( ATMOS w_*: fog_distance = far_plane -
+    // 10 m ); above 1.0 the engine only drew what the fog hides ( his test: no loss on the horizon, about
+    // +16 % FPS ). The menu slider takes its range from here ( UITrackBar.cpp ); an old value above 1.0
+    // in a settings file is refused ( CCC_Float::Execute ) and 1.0 stays. The same range for every
+    // renderer.
+    // Змінено (Ivan Danko, 2026-12-03): його вибір A ( дальність ) - максимум 1.0 ( було 1.5 ). При 1.0
+    // дальня площина погоди вже закінчується з її туманом ( ATMOS w_*: fog_distance = far_plane - 10 м );
+    // вище 1.0 рушій малював лише те, що ховає туман ( його тест: втрат на горизонті немає, близько
+    // +16 % FPS ). Повзунок меню бере діапазон звідси ( UITrackBar.cpp ); старе значення понад 1.0 у
+    // файлі налаштувань відхиляється ( CCC_Float::Execute ), і лишається 1.0. Діапазон однаковий для
+    // всіх рендерів.
+    CMD4(CCC_Float, "rs_vis_distance", &psVisDistance, 0.4f, 1.0f);
 
     CMD3(CCC_Mask, "rs_cam_pos", &psDeviceFlags, rsCameraPos);
 #ifdef DEBUG
@@ -1915,11 +1983,11 @@ void CCC_Register() {
     CMD3(CCC_String, "snd_language", snd_language, 32);
     CMD1(CCC_SND_Restart, "snd_restart");
     CMD3(CCC_Mask, "snd_acceleration", &psSoundFlags, ss_Hardware);
-	// РљРћРњРђРќР”Р NOIR ENGINE
-    CMD3(CCC_Mask, "snd_efx", &psSoundFlags, ss_EFX); // РљРµСЂСѓС” EFX
+	// КОМАНДИ NOIR ENGINE
+    CMD3(CCC_Mask, "snd_efx", &psSoundFlags, ss_EFX); // Керує EFX
     CMD4(CCC_Integer, "snd_acoustics", &psSoundAcoustics, 0, 1);
     CMD3(CCC_Token, "snd_acoustics_preset", &psSoundAcousticsPreset, snd_acoustics_preset_token);
-    CMD4(CCC_Integer, "snd_hrtf", &snd_hrtf, 0, 1);   // РљРµСЂСѓС” HRTF
+    CMD4(CCC_Integer, "snd_hrtf", &snd_hrtf, 0, 1);   // Керує HRTF
     CMD4(CCC_Integer, "snd_targets", &psSoundTargets, 4, 256);
     CMD4(CCC_Integer, "snd_cache_size", &psSoundCacheSizeMB, 4, 32);
 
@@ -1974,14 +2042,20 @@ void CCC_Register() {
     CMD3(CCC_CpuCoreMode, "cpu_core_mode", &ps_cpu_core_mode, tok_cpu_core_mode);
     CMD2(CCC_CpuFrameStats, "cpu_frame_stats", &ps_cpu_frame_stats);
     // Written by Ivan Danko, 2026-11-18: item 9 stage F - "Test mode" ( CCC_CpuTestMode )
-    // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - "Р РµР¶РёРј С‚РµСЃС‚Сѓ" ( CCC_CpuTestMode )
+    // Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - "Режим тесту" ( CCC_CpuTestMode )
     CMD2(CCC_CpuTestMode, "cpu_test_mode", &ps_cpu_test_mode);
     // Item 9 stage B ( multithreading ): the task system's switch and its counters
     CMD2(CCC_CpuTasks, "cpu_tasks", &ps_cpu_tasks);
     CMD1(CCC_CpuTaskStats, "cpu_task_stats");
     // Written by Ivan Danko, 2026-11-18: FPS plan step 3 - the grass on all cores ( ps_mt_grass )
-    // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 3 РїР»Р°РЅСѓ FPS - С‚СЂР°РІР° РЅР° РІСЃС–С… СЏРґСЂР°С… ( ps_mt_grass )
+    // Створено (Ivan Danko, 2026-11-18): крок 3 плану FPS - трава на всіх ядрах ( ps_mt_grass )
     CMD4(CCC_Integer, "mt_grass", &ps_mt_grass, 0, 1);
+    // Written by Ivan Danko, 2026-12-11: step 1.1 - the NPC scheduler on the secondary thread ( ps_mt_scheduler )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.1 - планувальник NPC у другому потоці ( ps_mt_scheduler )
+    CMD4(CCC_Integer, "mt_scheduler", &ps_mt_scheduler, 0, 2);
+    // Written by Ivan Danko, 2026-12-11: step 1.2 - the AI vision's ray tests as tasks ( ps_ai_mt_vision )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.2 - перевірки променями зору ШІ як задачі ( ps_ai_mt_vision )
+    CMD4(CCC_Integer, "ai_mt_vision", &ps_ai_mt_vision, 0, 1);
     // Item 9 stage C ( multithreading ): the frame limiter and the Lua collector ( device.cpp )
     CMD4(CCC_Integer, "r__framelimit", &ps_r_framelimit, 0, 500);
     CMD4(CCC_Integer, "r__framelimit_menu", &ps_r_framelimit_menu, 0, 1);

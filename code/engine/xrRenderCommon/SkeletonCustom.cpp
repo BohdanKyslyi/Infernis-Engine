@@ -380,6 +380,13 @@ void CKinematics::Copy(dxRender_Visual* P) {
 }
 
 void CKinematics::CalculateBones_Invalidate() {
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-11: step 1.3 "r__mt_bones" - the bones are not ready any more ( SkeletonRigid.cpp:
+    // "ready" needs this frame in both r4_mtb_ready and UCalc_Time )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.3 "r__mt_bones" - кістки більше не готові ( SkeletonRigid.cpp:
+    // "готовність" потребує цього кадру і в r4_mtb_ready, і в UCalc_Time )
+    r4_mtb_ready.store(0, std::memory_order_release);
+#endif
     UCalc_Time = 0x0;
     UCalc_Visibox = psSkeletonUpdate;
 }

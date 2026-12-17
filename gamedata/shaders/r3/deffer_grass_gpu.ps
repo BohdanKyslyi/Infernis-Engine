@@ -1,0 +1,34 @@
+// Written by Ivan Danko, 2026-12-08: design G2 ( KB grass_gpu.md «Design G» ) - the pixel shader of the GPU grass twin
+// ( deffer_grass_gpu.vs ). deffer_grass_gpu.vs hands its values packed into 5 sets ( grass_gpu_io.h ) instead of the
+// 9 sets of v2p_bumped; this file puts them back into p_bumped with the same values and runs deffer_grass.ps as it
+// is ( included below, its "main" renamed ), so the picture is the same. Only the GPU grass takes this file
+// ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps ); the old grass path keeps deffer_grass.ps.
+// Створено (Ivan Danko, 2026-12-08): проєкт G2 - піксельний шейдер GPU-двійника трави ( deffer_grass_gpu.vs ).
+// deffer_grass_gpu.vs передає свої значення, упаковані в 5 наборів ( grass_gpu_io.h ), замість 9 наборів v2p_bumped;
+// цей файл повертає їх у p_bumped з тими самими значеннями і виконує deffer_grass.ps як є ( підключено нижче, його
+// "main" перейменовано ), тож картинка та сама. Цей файл бере лише GPU-трава ( xrRenderPC_R4\r4_grass_gpu.cpp,
+// grass_gpu_twin_ps ); старий шлях трави лишає deffer_grass.ps.
+#define main deffer_grass_main
+#include "deffer_grass.ps"
+#undef main
+
+#include "grass_gpu_io.h"
+
+#ifdef ATOC
+float4 main(p_grass_gpu G) : SV_Target
+{
+	return deffer_grass_main(grass_gpu_unpack(G));
+}
+#else // ATOC
+#ifdef MSAA_ALPHATEST_DX10_1_ATOC
+f_deffer main(p_grass_gpu G, float4 pos2d : SV_Position)
+{
+	return deffer_grass_main(grass_gpu_unpack(G), pos2d);
+}
+#else // MSAA_ALPHATEST_DX10_1_ATOC
+f_deffer main(p_grass_gpu G)
+{
+	return deffer_grass_main(grass_gpu_unpack(G));
+}
+#endif // MSAA_ALPHATEST_DX10_1_ATOC
+#endif // ATOC

@@ -74,6 +74,17 @@ class ECORE_API CParticleGroup : public dxParticleCustom {
     Fvector m_InitialPosition;
 
 public:
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group lock
+    // ( donor ParticleGroup.h onframe_lock ). The frame update, Stop, UpdateParent, the delete and the render lists
+    // take it, so a worker thread and the main thread never change the parts of one group at the same time.
+    // Recursive, as the donor's critical section: OnFrame calls Stop.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок групи
+    // ( onframe_lock з ParticleGroup.h донора ). Його беруть оновлення кадру, Stop, UpdateParent, видалення і списки
+    // рендеру, тому робочий і головний потоки ніколи не змінюють частини однієї групи одночасно. Замок рекурсивний,
+    // як критична секція донора: OnFrame викликає Stop.
+    std::recursive_mutex onframe_lock;
+#endif
     using VisualVec = xr_vector<dxRender_Visual*>;
     struct SItem {
         dxRender_Visual* _effect = nullptr;

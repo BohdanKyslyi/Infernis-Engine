@@ -19,6 +19,53 @@ IC float DET(const Fmatrix& a) {
 #include "objectdump.h"
 #endif
 using namespace collide;
+
+// Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - a skeleton's ray test changes the skeleton: its top
+// level ( BuildTopLevel ) and its elements ( BuildState makes the list again when the visible bones change ). Several
+// threads test at once: the AI vision's tasks ( Feel_Vision.cpp ), and since step 1.1 the secondary thread's vision
+// beside the render's ray tests ( LightTrack.cpp, the particles ). So one thread at a time tests a skeleton: 64
+// locks, a skeleton takes the one its address picks. A thread that holds one never waits for another lock and never
+// calculates the bones under it ( _RayQuery calculates them before it takes the lock ).
+// Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - перевірка скелета променем змінює скелет: його
+// верхній рівень ( BuildTopLevel ) і його елементи ( BuildState робить список знову, коли змінюються видимі кістки ).
+// Кілька потоків перевіряють одночасно: задачі зору ШІ ( Feel_Vision.cpp ) і, від кроку 1.1, зір другого потоку
+// поруч із перевірками променем рендера ( LightTrack.cpp, частинки ). Тож скелет перевіряє один потік за раз: 64
+// замки, скелет бере той, який вибирає його адреса. Потік, що тримає замок, ніколи не чекає іншого замка й ніколи
+// не рахує під ним кістки ( _RayQuery рахує їх до того, як бере замок ).
+namespace {
+const u32 skeleton_locks_count = 64;
+SRWLOCK skeleton_locks[skeleton_locks_count] = {}; // all zero = SRWLOCK_INIT
+thread_local bool skeleton_lock_held = false;      // this thread holds one: BuildState leaves the bones as they are
+
+class skeleton_lock_scope {
+    SRWLOCK* m_lock;
+
+public:
+    explicit skeleton_lock_scope(const void* skeleton)
+        : m_lock(&skeleton_locks[(reinterpret_cast<uintptr_t>(skeleton) >> 4) % skeleton_locks_count]) {
+        lock();
+    }
+    ~skeleton_lock_scope() { unlock(); }
+    void lock() {
+        AcquireSRWLockExclusive(m_lock);
+        skeleton_lock_held = true;
+    }
+    void unlock() {
+        skeleton_lock_held = false;
+        ReleaseSRWLockExclusive(m_lock);
+    }
+    skeleton_lock_scope(const skeleton_lock_scope&) = delete;
+    skeleton_lock_scope& operator=(const skeleton_lock_scope&) = delete;
+};
+} // namespace
+
+// Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - true while this thread runs an AI vision task
+// ( Feel_Vision.cpp ): its ray tests take the bones as they are, as Monolith MT always does and as mt_skip_bones does
+// beside the render
+// Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - true, поки цей потік виконує задачу зору ШІ
+// ( Feel_Vision.cpp ): його перевірки променем беруть кістки такими, як вони є, як завжди робить Monolith MT і як
+// робить mt_skip_bones поруч із рендером
+thread_local bool g_ray_test_bones_as_is = false;
 //----------------------------------------------------------------------
 // Class	: CXR_CFObject
 // Purpose	: stores collision form
@@ -111,7 +158,22 @@ void CCF_Skeleton::BuildState() {
     dwFrame = Device.dwFrame;
     IRenderVisual* pVisual = owner->Visual();
     IKinematics* K = PKinematics(pVisual);
-    K->CalculateBones();
+    // Edited by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" ( B2 ) - while the secondary thread runs beside the
+    // render ( mt_scheduler 1 / 2, xrSheduler.h mt_skip_bones ), a ray test takes the bones as they are: the render
+    // calculates the bones on the main thread at that time under the one bones' mutex ( SkeletonCustom.cpp
+    // UCalc_Mutex ), so the render would wait, and the objects' bone callbacks would run on the secondary thread
+    // beside the render. Monolith MT never calculates the bones here. 0: as before.
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" ( B2 ) - поки другий потік працює поруч із рендером
+    // ( mt_scheduler 1 / 2, xrSheduler.h mt_skip_bones ), перевірка променем бере кістки такими, як вони є: рендер у
+    // цей час рахує кістки в головному потоці під одним м'ютексом кісток ( SkeletonCustom.cpp UCalc_Mutex ), тож
+    // рендер би чекав, а зворотні виклики кісток об'єктів працювали б у другому потоці поруч із рендером. Monolith MT
+    // ніколи не рахує тут кістки. 0: як раніше.
+    // Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - and never under a skeleton lock: _RayQuery calculates
+    // them before it takes the lock ( skeleton_locks above )
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - і ніколи під замком скелета: _RayQuery рахує їх до
+    // того, як бере замок ( skeleton_locks вище )
+    if (!Engine.Sheduler.mt_skip_bones() && !skeleton_lock_held)
+        K->CalculateBones();
     const Fmatrix& L2W = owner->XFORM();
 
     if (vis_mask != K->LL_GetBonesVisible()) {
@@ -201,6 +263,11 @@ void CCF_Skeleton::BuildTopLevel() {
 }
 
 BOOL CCF_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R) {
+    // Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - one ray test of this skeleton at a time
+    // ( skeleton_locks above )
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - одна перевірка цього скелета променем за раз
+    // ( skeleton_locks вище )
+    skeleton_lock_scope lock(this);
     if (dwFrameTL != Device.dwFrame)
         BuildTopLevel();
 
@@ -216,6 +283,20 @@ BOOL CCF_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R)
     if ((Fsphere::rpNone == res) || ((Fsphere::rpOriginOutside == res) && (aft[0] > tgt_dist)))
         return FALSE;
 
+    // Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - the bones of a state about to be built, outside the
+    // lock ( skeleton_locks above ); as before only when the state is built below, never beside the render
+    // ( mt_skip_bones ), and never on a vision task's thread ( g_ray_test_bones_as_is )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - кістки стану, який зараз будуватиметься, поза
+    // замком ( skeleton_locks вище ); як раніше, лише коли стан будується нижче, ніколи поруч із рендером
+    // ( mt_skip_bones ) і ніколи в потоці задачі зору ( g_ray_test_bones_as_is )
+    if (!Engine.Sheduler.mt_skip_bones() && !g_ray_test_bones_as_is) {
+        IKinematics* K = PKinematics(owner->Visual());
+        if (dwFrame != Device.dwFrame || K->LL_GetBonesVisible() != vis_mask) {
+            lock.unlock();
+            K->CalculateBones();
+            lock.lock();
+        }
+    }
     if (dwFrame != Device.dwFrame)
         BuildState();
     else {

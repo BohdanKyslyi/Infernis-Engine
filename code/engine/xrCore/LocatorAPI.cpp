@@ -487,7 +487,7 @@ bool CLocatorAPI::Recurse(const char* path) {
         xr_strcpy(full_path, sizeof(full_path), path);
         xr_strcat(full_path, sFile.name);
 
-        // Г§Г ГЈГ®Г­ГїГҐГ¬ Гў ГўГҐГЄГІГ®Г° Г¤Г«Гї ГІГ®ГЈГ® *.db* ГЇГ°ГЁГµГ®Г¤ГЁГ«ГЁ Гў Г±Г®Г°ГІГЁГ°Г®ГўГ Г­Г­Г®Г¬ ГЇГ®Г°ГїГ¤ГЄГҐ
+        // загоняем в вектор для того *.db* приходили в сортированном порядке
         if (!ignore_name(sFile.name) && !ignore_path(full_path))
             rec_files.push_back(sFile);
 
@@ -498,7 +498,7 @@ bool CLocatorAPI::Recurse(const char* path) {
                 rec_files.push_back(sFile);
         }
     } else {
-        // Г§Г ГЈГ®Г­ГїГҐГ¬ Гў ГўГҐГЄГІГ®Г° Г¤Г«Гї ГІГ®ГЈГ® *.db* ГЇГ°ГЁГµГ®Г¤ГЁГ«ГЁ Гў Г±Г®Г°ГІГЁГ°Г®ГўГ Г­Г­Г®Г¬ ГЇГ®Г°ГїГ¤ГЄГҐ
+        // загоняем в вектор для того *.db* приходили в сортированном порядке
         if (!ignore_name(sFile.name))
             rec_files.push_back(sFile);
 
@@ -836,12 +836,12 @@ void CLocatorAPI::ScanAddonDirectory(const xr_string& disk_path, const xr_string
             // file: it goes into the index as configs\mod_settings\<addon folder>.ltx, where the
             // "Mods" window of the options ( ui_mods_menu.script ) finds it. The packs SSS mounts
             // late ( ssfx_addons ) come here only while SSS runs, so with SSS off theirs is not listed.
-            // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 13 В«РњРѕРґРёВ» - РєР»СЋС‡РѕРІРёР№ С„Р°Р№Р» Р°РґРґРѕРЅР°, С‰Рѕ РјР°С” РІР»Р°СЃРЅС–
-            // РЅР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ, mod_settings.ltx Сѓ РєРѕСЂРµРЅРµРІС–Р№ С‚РµС†С– Р°РґРґРѕРЅР°, РЅРµ С” С„Р°Р№Р»РѕРј gamedata: РІС–РЅ
-            // РїРѕС‚СЂР°РїР»СЏС” РґРѕ С–РЅРґРµРєСЃСѓ СЏРє configs\mod_settings\<С‚РµРєР° Р°РґРґРѕРЅР°>.ltx, РґРµ Р№РѕРіРѕ Р·РЅР°С…РѕРґРёС‚СЊ РІС–РєРЅРѕ
-            // В«РњРѕРґРёВ» РІ РЅР°Р»Р°С€С‚СѓРІР°РЅРЅСЏС… ( ui_mods_menu.script ). РџР°РєРµС‚Рё, СЏРєС– SSS РјРѕРЅС‚СѓС” РїС–Р·РЅС–С€Рµ
-            // ( ssfx_addons ), РїСЂРѕС…РѕРґСЏС‚СЊ С‚СѓС‚ Р»РёС€Рµ С‚РѕРґС–, РєРѕР»Рё SSS РїСЂР°С†СЋС”, С‚РѕР¶ С–Р· РІРёРјРєРЅРµРЅРёРј SSS С—С…РЅСЊРѕРіРѕ
-            // С„Р°Р№Р»Сѓ РІ СЃРїРёСЃРєСѓ РЅРµРјР°С”.
+            // Створено (Ivan Danko, 2026-11-18): пункт 13 «Моди» - ключовий файл аддона, що має власні
+            // налаштування, mod_settings.ltx у кореневій теці аддона, не є файлом gamedata: він
+            // потрапляє до індексу як configs\mod_settings\<тека аддона>.ltx, де його знаходить вікно
+            // «Моди» в налаштуваннях ( ui_mods_menu.script ). Пакети, які SSS монтує пізніше
+            // ( ssfx_addons ), проходять тут лише тоді, коли SSS працює, тож із вимкненим SSS їхнього
+            // файлу в списку немає.
             if (0 == _stricmp(item.name, "mod_settings.ltx") &&
                 0 == _stricmp(game_path.c_str(), ssfx_late_game_path.c_str())) {
                 xr_string pack = disk_path;
@@ -1372,7 +1372,7 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* initial, const char* f
 xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags) {
     R_ASSERT(_path);
     VERIFY(flags);
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     string_path N;
@@ -1435,7 +1435,7 @@ void CLocatorAPI::file_list_close(xr_vector<char*>*& lst) {
 int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask) {
     R_ASSERT(path);
     VERIFY(flags);
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     string_path N;
@@ -1740,7 +1740,7 @@ void CLocatorAPI::copy_file_to_build(T*& r, LPCSTR source_name) {
 
 bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
                                  const file*& desc) {
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     // correct path
@@ -1879,7 +1879,7 @@ void CLocatorAPI::w_close(IWriter*& S) {
 }
 
 CLocatorAPI::files_it CLocatorAPI::file_find_it(LPCSTR fname) {
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     file desc_f;
@@ -2029,7 +2029,7 @@ void CLocatorAPI::update_path(xr_string& dest, LPCSTR initial, LPCSTR src)
 }*/
 
 u32 CLocatorAPI::get_file_age(LPCSTR nm) {
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     files_it I = file_find_it(nm);
@@ -2037,7 +2037,7 @@ u32 CLocatorAPI::get_file_age(LPCSTR nm) {
 }
 
 void CLocatorAPI::set_file_age(LPCSTR nm, u32 age) {
-    // ГЇГ°Г®ГўГҐГ°ГЁГІГј Г­ГіГ¦Г­Г® Г«ГЁ ГЇГҐГ°ГҐГ±ГЄГ Г­ГЁГ°Г®ГўГ ГІГј ГЇГіГІГЁ
+    // проверить нужно ли пересканировать пути
     check_pathes();
 
     // set file

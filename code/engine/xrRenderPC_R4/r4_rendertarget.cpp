@@ -176,8 +176,10 @@ void CRenderTarget::u_stencil_optimize(eStencilOptimizeMode eSOM) {
     VERIFY(RImplementation.o.nvstencil);
     // RCache.set_ColorWriteEnable	(FALSE);
     u32 Offset;
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     u32 C = color_rgba(255, 255, 255, 255);
     float eps = 0;
     float _dw = 0.5f;
@@ -232,8 +234,10 @@ void CRenderTarget::u_compute_texgen_jitter(Fmatrix& m_Texgen_J) {
     m_Texgen_J.mul(m_TexelAdjust, RCache.xforms.m_wvp);
 
     // rescale - tile it
-    float scale_X = float(Device.dwWidth) / float(TEX_jitter);
-    float scale_Y = float(Device.dwHeight) / float(TEX_jitter);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+    float scale_X = float(r4_scale_w()) / float(TEX_jitter);
+    float scale_Y = float(r4_scale_h()) / float(TEX_jitter);
     // float	offset			= (.5f / float(TEX_jitter));
     m_TexelAdjust.scale(scale_X, scale_Y, 1.f);
     // m_TexelAdjust.translate_over(offset,	offset,	0	);
@@ -529,6 +533,14 @@ CRenderTarget::CRenderTarget() {
             rt_ssfx_volumetric_tmp.create(r2_RT_ssfx_volumetric_tmp, w / 8, h / 8,
                                           D3DFMT_A16B16G16R16F);
             rt_ssfx_rain.create(r2_RT_ssfx_rain, w / 8, h / 8, D3DFMT_A8R8G8B8);
+            // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 ( "r__vol_depth_cut" ) - the 1/8 depth
+            // buffer of the lamps' volumetric light, the size of rt_ssfx_volumetric ( 0.13 MB at 1920 x 1080 );
+            // with MSAA the old path runs and nothing is made
+            // Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 ( "r__vol_depth_cut" ) - буфер глибини 1/8
+            // об'ємного світла ламп, розміру rt_ssfx_volumetric ( 0.13 МБ при 1920 x 1080 ); з MSAA працює
+            // старий шлях, і нічого не створюється
+            if (RImplementation.o.ssfx_volumetric && !RImplementation.o.dx10_msaa)
+                rt_ssfx_volumetric_depth.create("$user$ssfx_volumetric_depth", w / 8, h / 8, D3DFMT_D24S8);
 
             // Blur chain, Monolith r4_rendertarget.cpp:574-581. phase_blur fills it every frame.
             rt_blur_h_2.create(r2_RT_blur_h_2, w / 2, h / 2, D3DFMT_A8R8G8B8);
@@ -1205,8 +1217,12 @@ void CRenderTarget::CaptureScopeLens() {
     RCache.set_RT(nullptr, 0);
     RCache.set_RT(nullptr, 1);
     RCache.set_RT(nullptr, 2);
-    HW.pContext->CopyResource(rt_ScopeLens->pTexture->surface_get(),
-                              rt_Generic_0->pTexture->surface_get());
+    // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+    // reference that nothing released ( a leak each time this ran ); it is the same texture.
+    // Змінено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додає
+    // посилання, яке ніхто не звільняв ( витік при кожному виконанні ); це та сама текстура.
+    HW.pContext->CopyResource(rt_ScopeLens->pSurface,
+                              rt_Generic_0->pSurface);
     // The main world pass shares intermediates and the same Device.dwFrame.
     // Force its lighting accumulator to clear rather than reuse lens lighting.
     dwAccumulatorClearMark = 0;
@@ -1269,6 +1285,19 @@ CRenderTarget::~CRenderTarget() {
     accum_omnip_geom_destroy();
     accum_point_geom_destroy();
     accum_volumetric_geom_destroy();
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 - the CPU copy of the test of mode 2
+    // ( "r__vol_depth_cut 2" ), if it was made
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 - копія для процесора перевірки режиму 2
+    // ( "r__vol_depth_cut 2" ), якщо її створено
+    _RELEASE(ssfx_vol_test_copy);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 - the target, its view and the CPU copies of the test
+    // of mode 2 ( "r__lamp_shadow_cut 2" ), if they were made
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема S1 - буфер, його вигляд і копії для процесора перевірки
+    // режиму 2 ( "r__lamp_shadow_cut 2" ), якщо їх створено
+    _RELEASE(lsc_test_rtv);
+    _RELEASE(lsc_test_rt);
+    for (u32 i = 0; i < 3; i++)
+        _RELEASE(lsc_test_copy[i]);
 
     // Blenders
     xr_delete(b_combine);
@@ -1331,8 +1360,10 @@ void CRenderTarget::reset_light_marker(bool bResetStencil) {
     dwLightMarkerID = 5;
     if (bResetStencil) {
         u32 Offset;
-        float _w = float(Device.dwWidth);
-        float _h = float(Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+        float _w = float(r4_scale_w());
+        float _h = float(r4_scale_h());
         u32 C = color_rgba(255, 255, 255, 255);
         float eps = 0;
         float _dw = 0.5f;

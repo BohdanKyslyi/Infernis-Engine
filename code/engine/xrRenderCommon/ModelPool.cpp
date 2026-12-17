@@ -6,6 +6,11 @@
 #ifndef _EDITOR
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/fmesh.h"
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-09: ruler N-0 - the frame parts ( FP_LOAD_MODEL, Instance_Load below )
+// Створено (Ivan Danko, 2026-12-09): замір N-0 - частини кадру ( FP_LOAD_MODEL, Instance_Load нижче )
+#include "xrEngine/frame_parts.h"
+#endif
 #include "fhierrarhyvisual.h"
 #include "SkeletonAnimated.h"
 #include "fvisual.h"
@@ -93,7 +98,36 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V) {
     return N;
 }
 
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-09: ruler N-0 - a model's load measured at the outer level only: a model loaded inside
+// another one's load ( its LOD: SkeletonCustom.cpp -> CreateChild with no data -> Instance_Load below ) is a part of the
+// outer one's time; each thread keeps its own depth
+// Створено (Ivan Danko, 2026-12-09): замір N-0 - завантаження моделі вимірюється лише на зовнішньому рівні: модель,
+// завантажена всередині завантаження іншої ( її LOD: SkeletonCustom.cpp -> CreateChild без даних -> Instance_Load
+// нижче ), - частина часу зовнішньої; кожен потік має власну глибину
+namespace {
+thread_local u32 fp_model_depth = 0;
+struct fp_model_scope {
+    const u64 start;
+    fp_model_scope() : start(fp_model_depth++ ? 0 : frame_part_begin()) {}
+    ~fp_model_scope() {
+        --fp_model_depth;
+        frame_part_end(FP_LOAD_MODEL, start);
+    }
+    fp_model_scope(const fp_model_scope&) = delete;
+    fp_model_scope& operator=(const fp_model_scope&) = delete;
+};
+} // namespace
+#endif
+
 dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register) {
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-09: ruler N-0 - a model loaded from its file, with its textures and shaders
+    // ( "cpu_frame_stats 1" only )
+    // Створено (Ivan Danko, 2026-12-09): замір N-0 - модель, завантажена зі свого файлу, з її текстурами і шейдерами
+    // ( лише "cpu_frame_stats 1" )
+    const fp_model_scope fp_model; // the outer load only ( above ) / лише зовнішнє завантаження ( вище )
+#endif
     dxRender_Visual* V;
     string_path fn;
     string_path name;
@@ -320,6 +354,33 @@ void CModelPool::DeleteQueue() {
         DeleteInternal(ModelsToDelete[it]);
     ModelsToDelete.clear();
 }
+
+#if RENDER == R_R4
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - DeleteDeffered and
+// DeleteQueuedDeffer of the donor ModelPool.cpp. DeleteDeffered puts the visual into the queue once, under the lock,
+// so any thread may call it; DeleteQueuedDeffer deletes the queue on the main thread ( top of CRender::OnFrame ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS - DeleteDeffered і
+// DeleteQueuedDeffer з ModelPool.cpp донора. DeleteDeffered кладе візуал у чергу один раз і під замком, тому цю
+// функцію може викликати будь-який потік; DeleteQueuedDeffer видаляє чергу в головному потоці ( початок
+// CRender::OnFrame ).
+void CModelPool::DeleteDeffered(dxRender_Visual*& V) {
+    if (nullptr == V)
+        return;
+    std::lock_guard<std::recursive_mutex> guard(deffered_del_lock);
+    if (std::find(ModelsToDeleteDeffer.begin(), ModelsToDeleteDeffer.end(), V) == ModelsToDeleteDeffer.end())
+        ModelsToDeleteDeffer.push_back(V);
+    V = nullptr;
+}
+
+void CModelPool::DeleteQueuedDeffer() {
+    std::lock_guard<std::recursive_mutex> guard(deffered_del_lock);
+    for (dxRender_Visual* Vis : ModelsToDeleteDeffer) {
+        if (Vis)
+            DeleteInternal(Vis);
+    }
+    ModelsToDeleteDeffer.clear();
+}
+#endif
 
 void CModelPool::Discard(dxRender_Visual*& V, BOOL b_complete) {
     //

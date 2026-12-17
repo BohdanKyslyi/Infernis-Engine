@@ -53,11 +53,21 @@ void CSoundPlayer::unload() {
     VERIFY(m_playing_sounds.empty());
 }
 
+// Written by Ivan Danko, 2026-12-12: ruler S1 ( script_binder.cpp ) - CSoundPlayer::add timed while a measured
+// net_spawn runs ( what 0 ); no timing at other times
+// Написано (Ivan Danko, 2026-12-12): замір S1 ( script_binder.cpp ) - CSoundPlayer::add вимірюється, поки йде
+// виміряний net_spawn ( what 0 ); в інший час без заміру
+u64 slr_cpp_now();
+void slr_cpp_add(u32 what, u64 start);
+
 u32 CSoundPlayer::add(LPCSTR prefix, u32 max_count, ESoundTypes type, u32 priority, u32 mask,
                       u32 internal_type, LPCSTR bone_name, CSound_UserDataPtr data) {
+    const u64 slr_start = slr_cpp_now();
     SOUND_COLLECTIONS::iterator I = m_sounds.find(internal_type);
-    if (m_sounds.end() != I)
+    if (m_sounds.end() != I) {
+        slr_cpp_add(0, slr_start);
         return (0);
+    }
 
     CSoundCollectionParamsFull sound_params;
     sound_params.m_priority = priority;
@@ -74,6 +84,7 @@ u32 CSoundPlayer::add(LPCSTR prefix, u32 max_count, ESoundTypes type, u32 priori
     VERIFY(pair.first == (CSoundCollectionParams&)sound_params);
     VERIFY(pair.second);
     m_sounds.insert(std::make_pair(internal_type, std::make_pair(sound_params, pair.second)));
+    slr_cpp_add(0, slr_start);
     return (pair.second->m_sounds.size());
 }
 

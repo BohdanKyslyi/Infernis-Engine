@@ -20,6 +20,12 @@ void CRender::Calculate() {
     // Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - починається вид ( частини рендеру,
     // "cpu_frame_stats 1" )
     r4_frame_parts_pass_begin();
+    // Edited by Ivan Danko, 2026-12-03: plan step 3.1 "visibility measurement" - a view starts; this
+    // function's own time ( r4_frame_parts.h )
+    // Змінено (Ivan Danko, 2026-12-03): крок 3.1 плану "замір видимості" - вид починається; власний
+    // час цієї функції ( r4_frame_parts.h )
+    r4_vis_view_begin();
+    const u64 vis_calc = r4_vis_now();
     // Transfer to global space to avoid deep pointer access
     IRender_Target* T = getTarget();
     float fov_factor = xr::sqr(90.f / Device.fFOV);
@@ -78,4 +84,7 @@ void CRender::Calculate() {
         VERIFY(L);
         Lights.add_light(L);
     }
+    // Edited by Ivan Danko, 2026-12-03: plan step 3.1 - this function's time ends here
+    // Змінено (Ivan Danko, 2026-12-03): крок 3.1 - тут закінчується час цієї функції
+    r4_vis_add(R4V_CALC, vis_calc, 0);
 }

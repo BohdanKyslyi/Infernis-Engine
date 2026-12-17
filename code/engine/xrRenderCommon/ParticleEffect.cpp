@@ -14,25 +14,6 @@ using namespace PS;
 
 const u32 PS::uDT_STEP = 33;
 const float PS::fDT_STEP = float(uDT_STEP) / 1000.f;
-#if RENDER == R_R4
-
-// Written by Ivan Danko, 2026-11-17: FPS plan step 2b - true on a thread while it runs the DX11 render's
-// batch of particle updates ( xrRenderPC_R4\r4_R_render.cpp ): a particle born there takes its random
-// numbers from that thread's own generator, the shared one ( ::Random ) is not made for many threads.
-// Outside the batch ::Random, as before.
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS - true Сѓ РїРѕС‚РѕС†С–, РїРѕРєРё РІС–РЅ РІРёРєРѕРЅСѓС” РїР°С‡РєСѓ
-// РѕРЅРѕРІР»РµРЅСЊ С‡Р°СЃС‚РёРЅРѕРє СЂРµРЅРґРµСЂР° DX11 ( xrRenderPC_R4\r4_R_render.cpp ): С‡Р°СЃС‚РёРЅРєР°, С‰Рѕ С‚Р°Рј РЅР°СЂРѕРґР¶СѓС”С‚СЊСЃСЏ,
-// Р±РµСЂРµ РІРёРїР°РґРєРѕРІС– С‡РёСЃР»Р° Р· РІР»Р°СЃРЅРѕРіРѕ РіРµРЅРµСЂР°С‚РѕСЂР° С†СЊРѕРіРѕ РїРѕС‚РѕРєСѓ, СЃРїС–Р»СЊРЅРёР№ ( ::Random ) РЅРµ СЂРѕР·СЂР°С…РѕРІР°РЅРёР№ РЅР°
-// Р±Р°РіР°С‚Рѕ РїРѕС‚РѕРєС–РІ. РџРѕР·Р° РїР°С‡РєРѕСЋ - ::Random, СЏРє СЂР°РЅС–С€Рµ.
-thread_local bool r4_ps_batch_thread = false;
-
-static CRandom& ps_birth_random() {
-    if (!r4_ps_batch_thread)
-        return ::Random;
-    static thread_local CRandom thread_random(static_cast<s32>(GetCurrentThreadId()));
-    return thread_random;
-}
-#endif
 
 static void ApplyTexgen(const Fmatrix& mVP) {
     Fmatrix mTexgen;
@@ -58,24 +39,11 @@ void PS::OnEffectParticleBirth(void* owner, u32, PAPI::Particle& m, u32) {
     VERIFY(PE);
     CPEDef* PED = PE->GetDefinition();
     if (PED) {
-#if RENDER == R_R4
-        // Edited by Ivan Danko, 2026-11-17: FPS plan step 2b - the random numbers of the thread that runs
-        // the update ( ps_birth_random above )
-        // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS - РІРёРїР°РґРєРѕРІС– С‡РёСЃР»Р° РїРѕС‚РѕРєСѓ, С‰Рѕ РІРёРєРѕРЅСѓС”
-        // РѕРЅРѕРІР»РµРЅРЅСЏ ( ps_birth_random РІРёС‰Рµ )
-        CRandom& rnd = ps_birth_random();
-        if (PED->m_Flags.is(CPEDef::dfRandomFrame))
-            m.frame = static_cast<u16>(iFloor(rnd.randI(PED->m_Frame.m_iFrameCount) * 255.f));
-        if (PED->m_Flags.is(CPEDef::dfAnimated) && PED->m_Flags.is(CPEDef::dfRandomPlayback) &&
-            rnd.randI(2))
-            m.flags.set(Particle::ANIMATE_CCW, TRUE);
-#else
         if (PED->m_Flags.is(CPEDef::dfRandomFrame))
             m.frame = static_cast<u16>(iFloor(Random.randI(PED->m_Frame.m_iFrameCount) * 255.f));
         if (PED->m_Flags.is(CPEDef::dfAnimated) && PED->m_Flags.is(CPEDef::dfRandomPlayback) &&
             Random.randI(2))
             m.flags.set(Particle::ANIMATE_CCW, TRUE);
-#endif
     }
 }
 
@@ -131,8 +99,10 @@ void CParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocity, BO
 #if RENDER == R_R4
     // Written by Ivan Danko, 2026-11-18: FPS plan step 2b part B - the effect gets its place again: its
     // vertices in the particle vertex buffer are no longer valid ( r4_ps_geom_* below ).
-    // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS, С‡Р°СЃС‚РёРЅР° B - РµС„РµРєС‚ Р·РЅРѕРІСѓ РѕС‚СЂРёРјСѓС” СЃРІРѕС” РјС–СЃС†Рµ:
-    // Р№РѕРіРѕ РІРµСЂС€РёРЅРё РІ Р±СѓС„РµСЂС– РІРµСЂС€РёРЅ С‡Р°СЃС‚РёРЅРѕРє Р±С–Р»СЊС€Рµ РЅРµ РґС–Р№СЃРЅС– ( r4_ps_geom_* РЅРёР¶С‡Рµ ).
+    // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - ефект знову отримує своє місце:
+    // його вершини в буфері вершин частинок більше не дійсні ( r4_ps_geom_* нижче ).
+    // Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+    // Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
     ps_geom_stamp = 0;
 #endif
     if (bXFORM)
@@ -147,8 +117,10 @@ void CParticleEffect::OnFrame(u32 frame_dt) {
 #if RENDER == R_R4
     // Written by Ivan Danko, 2026-11-18: FPS plan step 2b part B - the particles change: their vertices in
     // the particle vertex buffer are no longer valid ( r4_ps_geom_* below ).
-    // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS, С‡Р°СЃС‚РёРЅР° B - С‡Р°СЃС‚РёРЅРєРё Р·РјС–РЅСЋСЋС‚СЊСЃСЏ: С—С…РЅС–
-    // РІРµСЂС€РёРЅРё РІ Р±СѓС„РµСЂС– РІРµСЂС€РёРЅ С‡Р°СЃС‚РёРЅРѕРє Р±С–Р»СЊС€Рµ РЅРµ РґС–Р№СЃРЅС– ( r4_ps_geom_* РЅРёР¶С‡Рµ ).
+    // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - частинки змінюються: їхні
+    // вершини в буфері вершин частинок більше не дійсні ( r4_ps_geom_* нижче ).
+    // Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+    // Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
     ps_geom_stamp = 0;
 #endif
     if (m_Def && m_RT_Flags.is(flRT_Playing)) {
@@ -157,9 +129,9 @@ void CParticleEffect::OnFrame(u32 frame_dt) {
         // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the effect's own update step times
         // particle_update_mod, as in Anomaly (Monolith CParticleEffect::OnFrame); these two hide the
         // fixed 33 ms step PS::uDT_STEP / PS::fDT_STEP in the code below.
-        // РџРµСЂРµРЅРµСЃРµРЅРЅСЏ Р· Monolith (Р°РІС‚РѕСЂ themrdemonized) - Ivan Danko, 2026-11-17: РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - РІР»Р°СЃРЅРёР№ РєСЂРѕРє РѕРЅРѕРІР»РµРЅРЅСЏ РµС„РµРєС‚Сѓ,
-        // РїРѕРјРЅРѕР¶РµРЅРёР№ РЅР° particle_update_mod, СЏРє РІ Anomaly (Monolith CParticleEffect::OnFrame); С†С– РґРІС–
-        // Р·РјС–РЅРЅС– Р·Р°С‚СѓР»СЏСЋС‚СЊ С„С–РєСЃРѕРІР°РЅРёР№ РєСЂРѕРє 33 РјСЃ PS::uDT_STEP / PS::fDT_STEP Сѓ РєРѕРґС– РЅРёР¶С‡Рµ.
+        // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - власний крок оновлення ефекту,
+        // помножений на particle_update_mod, як в Anomaly (Monolith CParticleEffect::OnFrame); ці дві
+        // змінні затуляють фіксований крок 33 мс PS::uDT_STEP / PS::fDT_STEP у коді нижче.
         const u32 uDT_STEP = m_Def->GetUStep();
         const float fDT_STEP = m_Def->GetFStep();
 #endif
@@ -218,6 +190,15 @@ void CParticleEffect::OnFrame(u32 frame_dt) {
     }
 }
 
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-10: Crowd F-2 - every shader a particle effect gets is noted for the shadow maps'
+// searches ( r4_ps_smap_capable_note below; Compile, OnDeviceCreate; FBasicVisual.cpp, dxRender_Visual::Load )
+// Створено (Ivan Danko, 2026-12-10): Crowd F-2 - кожен шейдер, який отримує ефект частинок, позначається для
+// пошуків карт тіней ( r4_ps_smap_capable_note нижче; Compile, OnDeviceCreate; FBasicVisual.cpp,
+// dxRender_Visual::Load )
+void r4_ps_smap_capable_note(Shader* sh);
+#endif
+
 BOOL CParticleEffect::Compile(CPEDef* def) {
     m_Def = def;
     if (m_Def) {
@@ -233,6 +214,11 @@ BOOL CParticleEffect::Compile(CPEDef* def) {
     }
     if (def)
         shader = def->m_CachedShader;
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-10: Crowd F-2 - the shader this effect got ( r4_ps_smap_capable_note below )
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-2 - шейдер, який отримав цей ефект ( r4_ps_smap_capable_note нижче )
+    r4_ps_smap_capable_note(shader._get());
+#endif
     return TRUE;
 }
 
@@ -254,6 +240,13 @@ void CParticleEffect::OnDeviceCreate() {
             geom.create(FVF::F_LIT, RCache.Vertex.Buffer(), RCache.QuadIB);
             if (m_Def)
                 shader = m_Def->m_CachedShader;
+#if RENDER == R_R4
+            // Written by Ivan Danko, 2026-12-10: Crowd F-2 - the shader this effect got again
+            // ( r4_ps_smap_capable_note below )
+            // Створено (Ivan Danko, 2026-12-10): Crowd F-2 - шейдер, який цей ефект отримав знову
+            // ( r4_ps_smap_capable_note нижче )
+            r4_ps_smap_capable_note(shader._get());
+#endif
         }
     }
 }
@@ -440,10 +433,10 @@ void ParticleRenderStream(void* lpvParams) {
     // ParticleRenderStream, Xottab_DUTY: "changed angle to be float instead of DWORD"): the sine and
     // cosine were taken of the angle's bits read as an integer, so rotated particles stood at wrong
     // angles; now of the angle itself.
-    // РџРµСЂРµРЅРµСЃРµРЅРЅСЏ Р· Monolith (Р°РІС‚РѕСЂ Xottab_DUTY) - Ivan Danko, 2026-11-17: РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - РІРёРїСЂР°РІР»РµРЅРЅСЏ РїРѕРІРѕСЂРѕС‚Сѓ Р· Anomaly (Monolith
-    // ParticleRenderStream, Xottab_DUTY: РєСѓС‚ СЃС‚Р°РІ float Р·Р°РјС–СЃС‚СЊ DWORD): СЃРёРЅСѓСЃ С– РєРѕСЃРёРЅСѓСЃ Р±СЂР°Р»РёСЃСЏ РІС–Рґ
-    // Р±С–С‚С–РІ РєСѓС‚Р°, РїСЂРѕС‡РёС‚Р°РЅРёС… СЏРє С†С–Р»Рµ С‡РёСЃР»Рѕ, С‚РѕР¶ РїРѕРІРµСЂРЅСѓС‚С– С‡Р°СЃС‚РёРЅРєРё СЃС‚РѕСЏР»Рё РїС–Рґ С…РёР±РЅРёРјРё РєСѓС‚Р°РјРё; С‚РµРїРµСЂ -
-    // РІС–Рґ СЃР°РјРѕРіРѕ РєСѓС‚Р°.
+    // Перенесення з Monolith (автор Xottab_DUTY) - Ivan Danko, 2026-11-17: крок 2 плану FPS - виправлення повороту з Anomaly (Monolith
+    // ParticleRenderStream, Xottab_DUTY: кут став float замість DWORD): синус і косинус бралися від
+    // бітів кута, прочитаних як ціле число, тож повернуті частинки стояли під хибними кутами; тепер -
+    // від самого кута.
     float angle = 0xFFFFFFFF;
 #else
     DWORD angle = 0xFFFFFFFF;
@@ -467,7 +460,7 @@ void ParticleRenderStream(void* lpvParams) {
 
 #if RENDER == R_R4
         // Ported by Ivan Danko, 2026-11-17, from Monolith (author Xottab_DUTY): FPS plan step 2 - the angle as a float (see above, Monolith).
-        // РџРµСЂРµРЅРµСЃРµРЅРЅСЏ Р· Monolith (Р°РІС‚РѕСЂ Xottab_DUTY) - Ivan Danko, 2026-11-17: РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - РєСѓС‚ СЏРє float (РґРёРІ. РІРёС‰Рµ, Monolith).
+        // Перенесення з Monolith (автор Xottab_DUTY) - Ivan Danko, 2026-11-17: крок 2 плану FPS - кут як float (див. вище, Monolith).
         if (angle != m.rot.x) {
             angle = m.rot.x;
             sina = std::sinf(*(float*)&angle);
@@ -568,17 +561,52 @@ void ParticleRenderStream(void* lpvParams) {
 // graph puts them there, r__dsgraph_build.cpp ); at the first draw the vertices of all of them are built
 // at once, on all cores, into the buffer below, and every draw of the frame takes them from there. An
 // effect that changed after that ( an update, a move ) or did not fit is drawn the old way. Only with
-// "mt_particles 1"; "mt_particles 0" = the old way for all.
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS, С‡Р°СЃС‚РёРЅР° B ( "СѓСЃСЏ РіРµРѕРјРµС‚СЂС–СЏ С‡Р°СЃС‚РёРЅРѕРє РєР°РґСЂСѓ РѕРґРЅС–С”СЋ
-// РїР°С‡РєРѕСЋ РЅР° РІСЃС–С… СЏРґСЂР°С…" ). Р Р°РЅС–С€Рµ РєРѕР¶РЅРµ РјР°Р»СЋРІР°РЅРЅСЏ РµС„РµРєС‚Сѓ-СЃРїСЂР°Р№С‚Р° Р·РЅРѕРІСѓ Р±СѓРґСѓРІР°Р»Рѕ Р№РѕРіРѕ РІРµСЂС€РёРЅРё РІ РїРѕС‚РѕС†С–
-// РјР°Р»СЋРІР°РЅРЅСЏ ( ParticleRenderStream ) Сѓ СЃРїС–Р»СЊРЅРёР№ РїРѕС‚С–Рє РІРµСЂС€РёРЅ: Сѓ Р»С–РЅР·С– 3D-РїСЂРёС†С–Р»Сѓ, РІ РѕСЃРЅРѕРІРЅРѕРјСѓ РІРёРґС– Р№ С‰Рµ
-// СЂР°Р· РґР»СЏ РјР°СЂРµРІР°. РўРµРїРµСЂ РµС„РµРєС‚Рё, СЏРєС– РєР°РґСЂ РјР°Р»СЋРІР°С‚РёРјРµ, С‡РµРєР°СЋС‚СЊ Сѓ С‡РµСЂР·С– ( С‚СѓРґРё С—С… СЃС‚Р°РІРёС‚СЊ РіСЂР°С„ СЃС†РµРЅРё,
-// r__dsgraph_build.cpp ); РЅР° РїРµСЂС€РѕРјСѓ РјР°Р»СЋРІР°РЅРЅС– РІРµСЂС€РёРЅРё С—С… СѓСЃС–С… Р±СѓРґСѓСЋС‚СЊСЃСЏ СЂР°Р·РѕРј, РЅР° РІСЃС–С… СЏРґСЂР°С…, Сѓ Р±СѓС„РµСЂ
-// РЅРёР¶С‡Рµ, С– РєРѕР¶РЅРµ РјР°Р»СЋРІР°РЅРЅСЏ РєР°РґСЂСѓ Р±РµСЂРµ С—С… Р·РІС–РґС‚Рё. Р•С„РµРєС‚, С‰Рѕ Р·РјС–РЅРёРІСЃСЏ РїС–СЃР»СЏ С†СЊРѕРіРѕ ( РѕРЅРѕРІР»РµРЅРЅСЏ, СЂСѓС… ) Р°Р±Рѕ
-// РЅРµ РІРјС–СЃС‚РёРІСЃСЏ, РјР°Р»СЋС”С‚СЊСЃСЏ РїРѕ-СЃС‚Р°СЂРѕРјСѓ. Р›РёС€Рµ Р· "mt_particles 1"; "mt_particles 0" = РїРѕ-СЃС‚Р°СЂРѕРјСѓ РґР»СЏ РІСЃС–С….
+// "mt_particles_geom 1"; "mt_particles_geom 0" = the old way for all. Edited by Ivan Danko, 2026-12-05: FPS plan step
+// 4e - its own command ( was: "mt_particles", which switches the particle worker now ); step 2b part A ( the
+// thread's own random numbers at a particle's birth, above ) is gone: the particle worker takes ::Random, as the
+// donor.
+// Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B ( "уся геометрія частинок кадру однією
+// пачкою на всіх ядрах" ). Раніше кожне малювання ефекту-спрайта знову будувало його вершини в потоці
+// малювання ( ParticleRenderStream ) у спільний потік вершин: у лінзі 3D-прицілу, в основному виді й ще
+// раз для марева. Тепер ефекти, які кадр малюватиме, чекають у черзі ( туди їх ставить граф сцени,
+// r__dsgraph_build.cpp ); на першому малюванні вершини їх усіх будуються разом, на всіх ядрах, у буфер
+// нижче, і кожне малювання кадру бере їх звідти. Ефект, що змінився після цього ( оновлення, рух ) або
+// не вмістився, малюється по-старому. Лише з "mt_particles_geom 1"; "mt_particles_geom 0" = по-старому для всіх.
+// Змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - власна команда ( було: "mt_particles", яка тепер вмикає
+// потік частинок ); частини A кроку 2б ( власні випадкові числа потоку при народженні частинки, вище ) більше
+// немає: потік частинок бере ::Random, як донор.
+// Edited by Ivan Danko, 2026-12-10: part B is back ( his word 2026-12-10 ). Step 4f took it out on 2026-12-05: no
+// gain in his test, but that test was a light view ( 146-163 effects ); a heavy view ( 258 effects at the Yanov acid )
+// was never compared. Changes: "mt_particles_geom" is in the DX11 render's console now ( xrRender_console.cpp ); only
+// the effects of the transparent pass's walk go into the queue ( r4_ps_geom_pass, set by render_forward after the
+// wait for the particle worker, xrRenderPC_R4\r4_R_render.cpp ): until that wait the worker updates the effects, so
+// the other walks ( the deferred pass, the shadow maps ) keep the old way; "cpu_frame_stats 1" adds the line
+// "* Particles part B" ( r4_pg_* below ).
+// Змінено (Ivan Danko, 2026-12-10): частина B повернулася ( його слово 2026-12-10 ). Крок 4д прибрав її 2026-12-05:
+// без виграшу в його тесті, але той тест був у легкому виді ( 146-163 ефекти ); важкий вид ( 258 ефектів біля кислоти
+// на Янові ) не порівнювали. Зміни: "mt_particles_geom" тепер у консолі рендера DX11 ( xrRender_console.cpp ); у чергу
+// стають лише ефекти обходу проходу прозорого ( r4_ps_geom_pass, його задає render_forward після очікування потоку
+// частинок, xrRenderPC_R4\r4_R_render.cpp ): до цього очікування потік оновлює ефекти, тож інші обходи ( відкладений
+// прохід, карти тіней ) лишаються по-старому; "cpu_frame_stats 1" додає рядок "* Particles part B" ( r4_pg_* нижче ).
 #include "xrCore/xrTasks.h"
+// Written by Ivan Danko, 2026-12-10: the clock and the switch of the measurement ( "cpu_frame_stats", r4_pg_* below )
+// Створено (Ivan Danko, 2026-12-10): годинник і перемикач заміру ( "cpu_frame_stats", r4_pg_* нижче )
+#include "xrEngine/frame_parts.h"
 
-bool r4_ps_batch_on(); // xrRenderPC_R4\r4_R_render.cpp: "mt_particles 1" and the game's update entry
+// Edited by Ivan Danko, 2026-12-05: FPS plan step 4e - part B has its own command "mt_particles_geom"
+// ( xrEngine\xr_ioc_cmd.cpp, on by default ); before, it followed "mt_particles" ( r4_ps_batch_on, gone with part A ).
+// Змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - частина B має власну команду "mt_particles_geom"
+// ( xrEngine\xr_ioc_cmd.cpp, увімкнена за замовчуванням ); раніше вона йшла за "mt_particles" ( r4_ps_batch_on,
+// пішла разом із частиною A ).
+// Edited by Ivan Danko, 2026-12-10: the command is in the DX11 render's console now ( xrRender_console.cpp, on by
+// default ); r4_ps_geom_pass - the transparent pass's walk is on ( xrRenderPC_R4\r4_R_render.cpp, render_forward ).
+// Змінено (Ivan Danko, 2026-12-10): команда тепер у консолі рендера DX11 ( xrRender_console.cpp, увімкнена за
+// замовчуванням ); r4_ps_geom_pass - іде обхід проходу прозорого ( xrRenderPC_R4\r4_R_render.cpp, render_forward ).
+extern int ps_mt_particles_geom; // xrRenderCommon\xrRender_console.cpp
+bool r4_ps_geom_pass = false;
+// Written by Ivan Danko, 2026-12-11: step 2.3 part 1 ( "r__ps_merge", xrRender_console.cpp; r4_ps_merge_* below )
+// Створено (Ivan Danko, 2026-12-11): крок 2.3, частина 1 ( "r__ps_merge", xrRender_console.cpp; r4_ps_merge_* нижче )
+extern int ps_r__ps_merge;
 
 namespace {
 constexpr u32 r4_ps_geom_quads = 4096;           // RCache.QuadIB holds 4096 quads: one a particle
@@ -601,8 +629,85 @@ struct r4_ps_geom_state {
     xr_vector<CParticleEffect*> queue;  // this frame's effects waiting for their vertices
     xr_vector<CParticleEffect*> filled; // the effects of one fill
     xr_vector<PRS_PARAMS> pieces;       // the pieces of work of one fill
+    // Written by Ivan Danko, 2026-12-11: step 2.3 part 1 - the queue in the order of the draws ( r4_ps_merge_begin )
+    // Створено (Ivan Danko, 2026-12-11): крок 2.3, частина 1 - черга в порядку малювання ( r4_ps_merge_begin )
+    xr_vector<CParticleEffect*> order;
 };
 r4_ps_geom_state r4_ps_geom;
+
+// Written by Ivan Danko, 2026-12-10: the measurement of part B ( "cpu_frame_stats 1" only; the main thread ): the 5 s
+// window's sums, printed after the particle lines ( r4_ps_geom_print below; r4_R_render.cpp, r4_vis_view_end )
+// Створено (Ivan Danko, 2026-12-10): замір частини B ( лише "cpu_frame_stats 1"; головний потік ): суми вікна 5 с,
+// друк після рядків частинок ( r4_ps_geom_print нижче; r4_R_render.cpp, r4_vis_view_end )
+struct r4_pg_window {
+    u32 frames = 0;         // the main view's frames
+    double queued = 0;      // effects put into the queue
+    double built = 0;       // effects whose vertices the fills built
+    double particles = 0;   // their particles
+    double fills = 0;       // fills ( one map of the buffer each )
+    double fill_ticks = 0;  // the fills' time
+    double fill_worst = 0;  // the slowest fill
+    double from_buffer = 0; // sprite draws from the buffer
+    double old_way = 0;     // sprite draws the old way ( not in the buffer, or "mt_particles_geom 0" )
+    u32 need_worst = 0;     // the most bytes a frame asked for
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - the particle effects
+    // of the shadow maps' searches and the shadow views ( r4_ps_smap_note, r4_ps_smap_view below;
+    // r__dsgraph_build.cpp, r2_R_lights.cpp, r2_R_sun.cpp )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - ефекти частинок у
+    // пошуках карт тіней і види тіней ( r4_ps_smap_note, r4_ps_smap_view нижче;
+    // r__dsgraph_build.cpp, r2_R_lights.cpp, r2_R_sun.cpp )
+    double smap_note[4] = {};    // reached a shadow search, into the passes, into the sorted list, haze
+    double smap_draws = 0;       // effects drawn into a shadow map ( Render, PHASE_SMAP )
+    double smap_particles = 0;   // their particles
+    double smap_view[2][4] = {}; // [ lamp, sun ][ views, drawn, transparent pass, that pass only for sorted ]
+    // Written by Ivan Danko, 2026-12-10: Crowd F-2 - the particle effects and groups the shadow maps' searches
+    // skipped before their lists ( r4_ps_smap_skipped below; r__dsgraph_build.cpp, r4_smap_ps_skip )
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефекти й групи частинок, які пошуки карт тіней пропустили до
+    // своїх списків ( r4_ps_smap_skipped нижче; r__dsgraph_build.cpp, r4_smap_ps_skip )
+    double smap_skipped = 0;
+    // Written by Ivan Danko, 2026-12-11: step 2.3 ruler - the strict-sorted list of the main view
+    // ( r4_ps_sorted_ruler below ) and part 2: the particle effects and groups the deferred pass's search skipped
+    // ( r4_ps_deferred_skipped below )
+    // Створено (Ivan Danko, 2026-12-11): лінійка кроку 2.3 - список строгого сортування головного виду
+    // ( r4_ps_sorted_ruler нижче ) і частина 2: ефекти й групи частинок, які пошук проходу deferred пропустив
+    // ( r4_ps_deferred_skipped нижче )
+    double sorted_nodes = 0;     // the list's nodes
+    double sorted_sprites = 0;   // of them particle sprite effects ( not the HUD's )
+    double sorted_runs = 0;      // runs of such effects one after another in the list
+    double sorted_same = 0;      // such effects with the same element and cull mode as the one before
+    double sorted_kinds = 0;     // the different elements ( with the cull mode ) of each run, summed
+    double deferred_skipped = 0; // skipped by the deferred pass's search
+    // Written by Ivan Danko, 2026-12-11: the ruler's second build - the strict-sorted effects with no particles, the
+    // level graph's particle sprites of the transparent pass ( r4_ps_graph_ruler below ) and the heat haze list's
+    // ( r4_ps_distort_ruler below ); step 2.3 part 1 - the merged runs ( r4_ps_merge_draw below )
+    // Створено (Ivan Danko, 2026-12-11): друга збірка лінійки - ефекти без частинок списку строгого сортування,
+    // спрайти частинок графа рівня в проході прозорого ( r4_ps_graph_ruler нижче ) і списку марева
+    // ( r4_ps_distort_ruler нижче ); частина 1 кроку 2.3 - злиті ряди ( r4_ps_merge_draw нижче )
+    double merge_items = 0;     // effects drawn in merged runs ( step 2.3 part 1 )
+    double merge_draws = 0;     // the draw calls of those runs
+    double merge_zero = 0;      // effects with no particles a merged list or the strict-sorted list skipped
+    double sorted_zero = 0;     // strict-sorted effects with no particles ( they draw nothing )
+    double graph_items = 0;     // the level graph's items in PHASE_NORMAL ( the main view )
+    double graph_sprites = 0;   // of them particle sprites with particles
+    double graph_zero = 0;      // of them particle effects with no particles
+    double graph_runs = 0;      // runs of such sprites one after another in one list ( the same cull mode )
+    double distort_sprites = 0; // the heat haze list's particle sprites with particles
+    double distort_runs = 0;    // runs of such sprites ( the same element and cull mode )
+};
+r4_pg_window r4_pg_win;
+
+// one fill done ( r4_ps_geom_fill ): its effects, particles and time
+// одне заповнення ( r4_ps_geom_fill ): його ефекти, частинки й час
+void r4_pg_fill_done(u64 start, u32 effects, u32 particles) {
+    const double t = double(frame_part_now() - start);
+    r4_pg_window& w = r4_pg_win;
+    w.fills += 1;
+    w.built += effects;
+    w.particles += particles;
+    w.fill_ticks += t;
+    if (t > w.fill_worst)
+        w.fill_worst = t;
+}
 
 void r4_ps_geom_free(r4_ps_geom_state& g) {
     if (g.geom) {
@@ -659,6 +764,10 @@ void r4_ps_geom_frame(r4_ps_geom_state& g) {
         if (!r4_ps_geom_create(g, size) && !r4_ps_geom_create(g, old_size))
             g.broken = true;
     }
+    // Written by Ivan Danko, 2026-12-10: the measurement - the most bytes a frame asked for ( r4_pg_win above )
+    // Створено (Ivan Danko, 2026-12-10): замір - найбільше байтів, які просив кадр ( r4_pg_win вище )
+    if (ps_cpu_frame_stats && g.need > r4_pg_win.need_worst)
+        r4_pg_win.need_worst = g.need;
     g.used = 0;
     g.need = 0;
     g.discarded = false;
@@ -690,6 +799,18 @@ void r4_ps_geom_fill(r4_ps_geom_state& g) {
         PAPI::Particle* particles;
         u32 p_cnt;
         ParticleManager()->GetParticles(e->GetHandleEffect(), particles, p_cnt);
+        // Edited by Ivan Danko, 2026-12-11: step 2.3 part 1 ( "r__ps_merge 1" ) - an effect with no particles gets its
+        // place too ( no vertices ) and the stamp: a merged run skips it without the particle manager
+        // ( r4_ps_merge_* below; a draw the old way asks for the count, as before )
+        // Змінено (Ivan Danko, 2026-12-11): крок 2.3, частина 1 ( "r__ps_merge 1" ) - ефект без частинок теж отримує
+        // місце ( без вершин ) і штамп: злитий ряд пропускає його без менеджера частинок ( r4_ps_merge_* нижче;
+        // малювання по-старому, як і раніше, питає кількість )
+        if (!p_cnt && ps_r__ps_merge) {
+            e->ps_geom_offset = at / stride;
+            e->ps_geom_count = 0;
+            e->ps_geom_stamp = g.stamp;
+            continue;
+        }
         if (!p_cnt || p_cnt > r4_ps_geom_quads)
             continue; // nothing to draw, or more than the index buffer holds: the old way, as before
         const u32 bytes = p_cnt * 4 * stride;
@@ -705,6 +826,9 @@ void r4_ps_geom_fill(r4_ps_geom_state& g) {
     if (g.filled.empty())
         return;
 
+    // Written by Ivan Danko, 2026-12-10: the measurement - the fill's time from the map to the unmap ( r4_pg_fill_done )
+    // Створено (Ivan Danko, 2026-12-10): замір - час заповнення від map до unmap ( r4_pg_fill_done )
+    const u64 r4_pg_start = ps_cpu_frame_stats ? frame_part_now() : 0;
     D3D11_MAPPED_SUBRESOURCE mapped;
     const D3D_MAP mode = g.discarded ? D3D_MAP_WRITE_NO_OVERWRITE : D3D_MAP_WRITE_DISCARD;
     if (FAILED(HW.pContext->Map(g.vb, 0, mode, 0, &mapped)) || !mapped.pData) {
@@ -746,6 +870,10 @@ void r4_ps_geom_fill(r4_ps_geom_state& g) {
             ParticleRenderStream(&pieces[i]);
     });
     HW.pContext->Unmap(g.vb, 0);
+    // Written by Ivan Danko, 2026-12-10: the measurement ( r4_pg_start above )
+    // Створено (Ivan Danko, 2026-12-10): замір ( r4_pg_start вище )
+    if (r4_pg_start)
+        r4_pg_fill_done(r4_pg_start, u32(g.filled.size()), total);
 
     g.used = at;
     for (CParticleEffect* e : g.filled)
@@ -755,7 +883,9 @@ void r4_ps_geom_fill(r4_ps_geom_state& g) {
 
 // one draw of an effect from the buffer: true = drawn, false = draw it the old way; the draw itself is
 // the old way's ( CParticleEffect::Render below ) with this buffer and the effect's place in it
-bool r4_ps_geom_draw(CParticleEffect& e, u32 p_cnt) {
+// Edited by Ivan Danko, 2026-12-10: the name gets "_one" ( r4_ps_geom_draw below counts the draws )
+// Змінено (Ivan Danko, 2026-12-10): назва отримала "_one" ( r4_ps_geom_draw нижче рахує малювання )
+bool r4_ps_geom_draw_one(CParticleEffect& e, u32 p_cnt) {
     r4_ps_geom_state& g = r4_ps_geom;
     r4_ps_geom_frame(g);
     if (e.ps_geom_stamp != g.stamp) {
@@ -799,12 +929,31 @@ bool r4_ps_geom_draw(CParticleEffect& e, u32 p_cnt) {
     }
     return true;
 }
+
+// Written by Ivan Danko, 2026-12-10: the measurement - each sprite draw counts: from the buffer or the old way
+// ( r4_ps_geom_draw_one above is the draw itself, the code of 2026-11-18 )
+// Створено (Ivan Danko, 2026-12-10): замір - рахується кожне малювання спрайта: з буфера чи по-старому
+// ( r4_ps_geom_draw_one вище - саме малювання, код 2026-11-18 )
+bool r4_ps_geom_draw(CParticleEffect& e, u32 p_cnt) {
+    const bool drawn = r4_ps_geom_draw_one(e, p_cnt);
+    if (ps_cpu_frame_stats) {
+        if (drawn)
+            r4_pg_win.from_buffer += 1;
+        else
+            r4_pg_win.old_way += 1;
+    }
+    return drawn;
+}
 } // namespace
 
 // the scene graph puts here every effect the frame will draw ( r__dsgraph_build.cpp, insert_dynamic )
 void r4_ps_geom_queue(dxRender_Visual* visual) {
     r4_ps_geom_state& g = r4_ps_geom;
-    if (g.broken || !r4_ps_batch_on())
+    // Edited by Ivan Danko, 2026-12-05: FPS plan step 4e - "mt_particles_geom" ( was: r4_ps_batch_on )
+    // Змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - "mt_particles_geom" ( було: r4_ps_batch_on )
+    // Edited by Ivan Danko, 2026-12-10: only in the transparent pass's walk ( r4_ps_geom_pass above )
+    // Змінено (Ivan Danko, 2026-12-10): лише в обході проходу прозорого ( r4_ps_geom_pass вище )
+    if (g.broken || !ps_mt_particles_geom || !r4_ps_geom_pass)
         return;
     auto* e = static_cast<CParticleEffect*>(visual);
     if (!e->m_Def || !e->m_Def->m_Flags.is(CPEDef::dfSprite))
@@ -814,6 +963,10 @@ void r4_ps_geom_queue(dxRender_Visual* visual) {
         return;
     e->ps_geom_queued = Device.dwFrame;
     g.queue.push_back(e);
+    // Written by Ivan Danko, 2026-12-10: the measurement ( r4_pg_win above )
+    // Створено (Ivan Danko, 2026-12-10): замір ( r4_pg_win вище )
+    if (ps_cpu_frame_stats)
+        r4_pg_win.queued += 1;
 }
 
 // the renderer's end and a device reset ( r4.cpp: CRender::destroy, CRender::reset_begin ): the buffer
@@ -828,6 +981,454 @@ void r4_ps_geom_release() {
     g.filled.clear();
     g.pieces.clear();
 }
+
+// Written by Ivan Danko, 2026-12-10: the measurement's entries ( xrRenderPC_R4\r4_R_render.cpp, r4_vis_view_end ):
+// the main view's end, the line every 5 s after the particle lines, the reset while "cpu_frame_stats" is off
+// Створено (Ivan Danko, 2026-12-10): входи заміру ( xrRenderPC_R4\r4_R_render.cpp, r4_vis_view_end ): кінець
+// основного виду, рядок кожні 5 с після рядків частинок, скидання, поки "cpu_frame_stats" вимкнено
+void r4_ps_geom_frame_end() { r4_pg_win.frames++; }
+
+void r4_ps_geom_reset() { r4_pg_win = r4_pg_window(); }
+
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c; r4_frame_parts.h ) - the
+// entries: a particle effect in a shadow map's search ( r__dsgraph_build.cpp, insert_dynamic ), a
+// shadow view's map done ( r2_R_lights.cpp, r2_R_sun.cpp ); "cpu_frame_stats 1" only, the 3D scope
+// lens view not counted
+// Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану; r4_frame_parts.h ) -
+// входи: ефект частинок у пошуку карти тіні ( r__dsgraph_build.cpp, insert_dynamic ), карта виду
+// тіні готова ( r2_R_lights.cpp, r2_R_sun.cpp ); лише "cpu_frame_stats 1", вид 3D-приціла не
+// лічиться
+void r4_ps_smap_note(u32 what) {
+    if (!ps_cpu_frame_stats || Device.scopeLensPass || what > 3)
+        return;
+    r4_pg_win.smap_note[what] += 1;
+}
+
+void r4_ps_smap_view(bool lamp, bool drawn, bool special, bool sorted_only) {
+    if (!ps_cpu_frame_stats || Device.scopeLensPass)
+        return;
+    double* v = r4_pg_win.smap_view[lamp ? 0 : 1];
+    v[0] += 1;
+    if (drawn)
+        v[1] += 1;
+    if (special)
+        v[2] += 1;
+    if (sorted_only)
+        v[3] += 1;
+}
+
+// Written by Ivan Danko, 2026-12-10: Crowd F-2 ( plan step 3c; "r__smap_ps_skip", r__dsgraph_build.cpp ) - the
+// flag r4_ps_smap_capable: some particle effect got a shader whose shadow element ( SE_R2_SHADOW ) or heat haze
+// element ( 4, bDistort ) has priority 0-1, so a shadow map's search without its second priority could take that
+// effect into its lists ( an effect with no shader is not noted: r_dsgraph_insert_dynamic reads the shader of each
+// effect it gets with no test, so no such effect reaches a search ). Set once, never cleared, told once in the log;
+// set on the thread that gives the shader
+// ( a group's part: maybe a particle worker ), read by the shadow maps' searches. r4_ps_smap_skipped: C-4 counts a
+// particle effect or group skipped before the lists ( "cpu_frame_stats 1" only, the 3D scope lens view not counted ).
+// Створено (Ivan Danko, 2026-12-10): Crowd F-2 ( крок 3в плану; "r__smap_ps_skip", r__dsgraph_build.cpp ) -
+// прапорець r4_ps_smap_capable: якийсь ефект частинок отримав шейдер, у якого елемент тіні ( SE_R2_SHADOW ) або
+// елемент марева ( 4, bDistort ) має пріоритет 0-1, тож пошук карти тіні без другого пріоритету міг би взяти цей
+// ефект у свої списки ( ефект без шейдера не позначається: r_dsgraph_insert_dynamic читає шейдер кожного
+// ефекту, який отримує, без перевірки, тож жоден такий ефект не доходить до пошуку ). Ставиться раз, ніколи не
+// скидається, один раз пишеться в лог;
+// ставиться в потоці, що дає шейдер ( частина групи: можливо, потік частинок ), читається пошуками карт тіней.
+// r4_ps_smap_skipped: C-4 лічить ефект або групу частинок, пропущені до списків ( лише "cpu_frame_stats 1", вид
+// 3D-приціла не лічиться ).
+#include <atomic>
+static std::atomic<bool> r4_ps_smap_capable{false};
+
+// Written by Ivan Danko, 2026-12-11: step 2.3 part 2 ( "r__deferred_ps_skip", r__dsgraph_build.cpp ) - the flag
+// r4_ps_deferred_capable: some particle effect got a shader whose normal element ( SE_R2_NORMAL_HQ, SE_R2_NORMAL_LQ )
+// or heat haze element ( 4, bDistort ) has priority 0-1, so the deferred pass's search ( PHASE_NORMAL, pmask[ 1 ] off )
+// could take that effect into its lists. Set once, never cleared, told once in the log; set on the thread that gives
+// the shader ( r4_ps_smap_capable_note below calls it for every shader ), read by the searches.
+// r4_ps_deferred_skipped: the step 2.3 ruler counts a particle effect or group skipped there ( "cpu_frame_stats 1"
+// only, the 3D scope lens view not counted ).
+// Створено (Ivan Danko, 2026-12-11): крок 2.3, частина 2 ( "r__deferred_ps_skip", r__dsgraph_build.cpp ) - прапорець
+// r4_ps_deferred_capable: якийсь ефект частинок отримав шейдер, чий звичайний елемент ( SE_R2_NORMAL_HQ,
+// SE_R2_NORMAL_LQ ) або елемент марева ( 4, bDistort ) має пріоритет 0-1, тож пошук проходу deferred ( PHASE_NORMAL,
+// pmask[ 1 ] вимкнено ) міг би взяти цей ефект у свої списки. Ставиться раз, ніколи не скидається, один раз пишеться
+// в лог; ставиться в потоці, що дає шейдер ( r4_ps_smap_capable_note нижче викликає його для кожного шейдера ),
+// читається пошуками. r4_ps_deferred_skipped: лінійка кроку 2.3 лічить ефект або групу частинок, пропущені там
+// ( лише "cpu_frame_stats 1", вид 3D-приціла не лічиться ).
+extern int ps_r__deferred_ps_skip; // xrRender_console.cpp
+static std::atomic<bool> r4_ps_deferred_capable{false};
+
+static void r4_ps_deferred_capable_note(Shader* sh) {
+    if (!sh || r4_ps_deferred_capable.load(std::memory_order_relaxed))
+        return;
+    const ShaderElement* hq = sh->E[SE_R2_NORMAL_HQ]._get();
+    const ShaderElement* lq = sh->E[SE_R2_NORMAL_LQ]._get();
+    const ShaderElement* haze = sh->E[4]._get();
+    if ((hq && hq->flags.iPriority / 2 == 0) || (lq && lq->flags.iPriority / 2 == 0) ||
+        (haze && haze->flags.bDistort && haze->flags.iPriority / 2 == 0)) {
+        if (!r4_ps_deferred_capable.exchange(true, std::memory_order_relaxed))
+            Msg("* r__deferred_ps_skip: a particle shader can be drawn in the deferred pass - the skip is off until "
+                "the game restarts");
+    }
+}
+
+bool r4_ps_deferred_capable_now() { return r4_ps_deferred_capable.load(std::memory_order_relaxed); }
+
+void r4_ps_deferred_skipped() {
+    if (!ps_cpu_frame_stats || Device.scopeLensPass)
+        return;
+    r4_pg_win.deferred_skipped += 1;
+}
+
+void r4_ps_smap_capable_note(Shader* sh) {
+    // Edited by Ivan Danko, 2026-12-11: step 2.3 part 2 - the same shader is checked for the deferred pass first
+    // ( r4_ps_deferred_capable_note above; each flag keeps its own early return )
+    // Змінено (Ivan Danko, 2026-12-11): крок 2.3, частина 2 - той самий шейдер спершу перевіряється для проходу
+    // deferred ( r4_ps_deferred_capable_note вище; кожен прапорець має свій ранній вихід )
+    r4_ps_deferred_capable_note(sh);
+    if (r4_ps_smap_capable.load(std::memory_order_relaxed))
+        return;
+    const ShaderElement* shadow = sh ? sh->E[SE_R2_SHADOW]._get() : nullptr;
+    const ShaderElement* haze = sh ? sh->E[4]._get() : nullptr;
+    if ((shadow && shadow->flags.iPriority / 2 == 0) ||
+        (haze && haze->flags.bDistort && haze->flags.iPriority / 2 == 0)) {
+        if (!r4_ps_smap_capable.exchange(true, std::memory_order_relaxed))
+            Msg("* r__smap_ps_skip: a particle shader can be drawn into the shadow maps - the skip is off until the "
+                "game restarts");
+    }
+}
+
+bool r4_ps_smap_capable_now() { return r4_ps_smap_capable.load(std::memory_order_relaxed); }
+
+void r4_ps_smap_skipped() {
+    if (!ps_cpu_frame_stats || Device.scopeLensPass)
+        return;
+    r4_pg_win.smap_skipped += 1;
+}
+
+// Written by Ivan Danko, 2026-12-11: step 2.3 ruler ( "cpu_frame_stats 1" only, the main view; called by
+// r__dsgraph_render.cpp, r_dsgraph_render_sorted, before its walk ) - how many draws the particle effects of the
+// strict-sorted list make now and how many they could make joined: level 1 = an effect joins the one before it ( a
+// particle sprite of the same element and cull mode: the same states, one draw ); level 2 = each run of particle
+// sprites one after another draws once per element ( right only for blending whose order does not matter: the ruler
+// shows the most it could give ). Nothing drawn changes.
+// Створено (Ivan Danko, 2026-12-11): лінійка кроку 2.3 ( лише "cpu_frame_stats 1", головний вид; викликає
+// r__dsgraph_render.cpp, r_dsgraph_render_sorted, перед своїм обходом ) - скільки викликів малювання роблять ефекти
+// частинок списку строгого сортування зараз і скільки могли б разом: рівень 1 = ефект іде разом із попереднім
+// ( спрайт частинок того самого елемента й режиму відсікання граней: ті самі стани, один виклик ); рівень 2 = кожен
+// ряд спрайтів частинок поспіль малюється раз на елемент ( правильно лише для змішування, де порядок не важить:
+// лінійка показує найбільше, що він дав би ). Намальоване не змінюється.
+#include "xrEngine/fmesh.h"
+namespace {
+struct r4_ps_sorted_state {
+    const ShaderElement* prev_se = nullptr; // the node before: a particle sprite's element, or nullptr
+    u32 prev_cull = 0;                      // its cull mode
+    xr_vector<std::pair<const ShaderElement*, u32>> run; // the elements and cull modes of the current run
+};
+r4_ps_sorted_state r4_ps_sorted;
+
+void __fastcall r4_ps_sorted_visit(R_dsgraph::mapSorted_Node* N) {
+    r4_ps_sorted_state& s = r4_ps_sorted;
+    r4_pg_window& w = r4_pg_win;
+    w.sorted_nodes += 1;
+    dxRender_Visual* V = N->val.pVisual;
+    CParticleEffect* e = (V && V->Type == MT_PARTICLE_EFFECT) ? static_cast<CParticleEffect*>(V) : nullptr;
+    CPEDef* def = e ? e->GetDefinition() : nullptr;
+    if (!def || !def->m_Flags.is(CPEDef::dfSprite) || e->GetHudMode()) {
+        s.prev_se = nullptr;
+        s.run.clear();
+        return;
+    }
+    // Edited by Ivan Danko, 2026-12-11: the ruler's second build - an effect with no particles draws nothing: it is
+    // counted apart and does not end a run
+    // Змінено (Ivan Danko, 2026-12-11): друга збірка лінійки - ефект без частинок нічого не малює: лічиться окремо й
+    // не кінчає ряд
+    if (!e->ParticlesCount()) {
+        w.sorted_zero += 1;
+        return;
+    }
+    const u32 cull = def->m_Flags.is(CPEDef::dfCulling) ? (def->m_Flags.is(CPEDef::dfCullCCW) ? 1u : 2u) : 0u;
+    const ShaderElement* se = N->val.se;
+    w.sorted_sprites += 1;
+    if (!s.prev_se)
+        w.sorted_runs += 1;
+    else if (s.prev_se == se && s.prev_cull == cull)
+        w.sorted_same += 1;
+    s.prev_se = se;
+    s.prev_cull = cull;
+    const std::pair<const ShaderElement*, u32> kind(se, cull);
+    if (std::find(s.run.begin(), s.run.end(), kind) == s.run.end()) {
+        s.run.push_back(kind);
+        w.sorted_kinds += 1;
+    }
+}
+} // namespace
+
+void r4_ps_sorted_ruler() {
+    if (!ps_cpu_frame_stats || RImplementation.phase != CRender::PHASE_NORMAL || Device.scopeLensPass)
+        return;
+    r4_ps_sorted_state& s = r4_ps_sorted;
+    s.prev_se = nullptr;
+    s.run.clear();
+    RImplementation.mapSorted.traverseRL(r4_ps_sorted_visit);
+    s.prev_se = nullptr;
+    s.run.clear();
+}
+
+// Written by Ivan Danko, 2026-12-11: the step 2.3 ruler, second build ( "cpu_frame_stats 1" only, the main view;
+// nothing drawn changes ). r4_ps_graph_ruler: one list of the level graph after its sort
+// ( r__dsgraph_render.cpp, mapMatrix_Render; the transparent pass's graph holds the particle effects whose shader is
+// not strict-sorted ): its particle sprites with particles and their runs one after another with the same cull mode
+// ( one list = the same
+// states and textures, so a run could be one draw if its vertices lay one after another ). r4_ps_distort_ruler: the
+// heat haze list ( r_dsgraph_render_distort ): its particle sprites and runs of the same element and cull mode.
+// Створено (Ivan Danko, 2026-12-11): друга збірка лінійки кроку 2.3 ( лише "cpu_frame_stats 1", головний вид;
+// намальоване не змінюється ). r4_ps_graph_ruler: один список графа рівня після його сортування
+// ( r__dsgraph_render.cpp, mapMatrix_Render; граф проходу прозорого тримає ефекти частинок, чий шейдер не строгого
+// сортування ): його спрайти частинок із частинками і їхні ряди поспіль з тим самим режимом відсікання граней ( один
+// список = ті самі стани й текстури, тож ряд міг би бути одним викликом, якби його вершини лежали одна за одною ).
+// r4_ps_distort_ruler: список марева ( r_dsgraph_render_distort ): його спрайти частинок і ряди того самого елемента
+// й режиму відсікання граней.
+void r4_ps_graph_ruler(R_dsgraph::mapMatrixItems& N) {
+    if (!ps_cpu_frame_stats || RImplementation.phase != CRender::PHASE_NORMAL || Device.scopeLensPass)
+        return;
+    r4_pg_window& w = r4_pg_win;
+    bool prev = false;
+    u32 prev_cull = 0;
+    for (R_dsgraph::_MatrixItem& Ni : N) {
+        w.graph_items += 1;
+        dxRender_Visual* V = Ni.pVisual;
+        CParticleEffect* e = (V && V->Type == MT_PARTICLE_EFFECT) ? static_cast<CParticleEffect*>(V) : nullptr;
+        CPEDef* def = e ? e->GetDefinition() : nullptr;
+        if (!def || !def->m_Flags.is(CPEDef::dfSprite) || e->GetHudMode()) {
+            prev = false;
+            continue;
+        }
+        if (!e->ParticlesCount()) {
+            w.graph_zero += 1;
+            continue;
+        }
+        const u32 cull = def->m_Flags.is(CPEDef::dfCulling) ? (def->m_Flags.is(CPEDef::dfCullCCW) ? 1u : 2u) : 0u;
+        w.graph_sprites += 1;
+        if (!prev || prev_cull != cull)
+            w.graph_runs += 1;
+        prev = true;
+        prev_cull = cull;
+    }
+}
+
+namespace {
+void __fastcall r4_ps_distort_visit(R_dsgraph::mapSorted_Node* N) {
+    r4_ps_sorted_state& s = r4_ps_sorted;
+    r4_pg_window& w = r4_pg_win;
+    dxRender_Visual* V = N->val.pVisual;
+    CParticleEffect* e = (V && V->Type == MT_PARTICLE_EFFECT) ? static_cast<CParticleEffect*>(V) : nullptr;
+    CPEDef* def = e ? e->GetDefinition() : nullptr;
+    if (!def || !def->m_Flags.is(CPEDef::dfSprite) || e->GetHudMode()) {
+        s.prev_se = nullptr;
+        return;
+    }
+    if (!e->ParticlesCount())
+        return;
+    const u32 cull = def->m_Flags.is(CPEDef::dfCulling) ? (def->m_Flags.is(CPEDef::dfCullCCW) ? 1u : 2u) : 0u;
+    const ShaderElement* se = N->val.se;
+    w.distort_sprites += 1;
+    if (s.prev_se != se || s.prev_cull != cull)
+        w.distort_runs += 1;
+    s.prev_se = se;
+    s.prev_cull = cull;
+}
+} // namespace
+
+void r4_ps_distort_ruler() {
+    if (!ps_cpu_frame_stats || Device.scopeLensPass)
+        return;
+    r4_ps_sorted_state& s = r4_ps_sorted;
+    s.prev_se = nullptr;
+    RImplementation.mapDistort.traverseRL(r4_ps_distort_visit);
+    s.prev_se = nullptr;
+}
+
+// Written by Ivan Danko, 2026-12-11: the night plan 2026-12-11 step 2.3 part 1 = "r__ps_merge" ( xrRender_console.cpp;
+// 1 = on, 0 = the old way ). Run 57 measured the transparent pass of the main view in the 40-NPC fight: the level graph
+// ( priority 1 ) draws ~4080 particle sprites a frame in ~25 runs; a run = sprites one after another in one list of
+// the graph ( the same shaders, states, textures and constants ) with the same cull mode. Each was one draw call.
+// r4_ps_merge_begin ( r4_R_render.cpp, render_forward, before r_dsgraph_render_graph( 1 ) ): every list of that graph
+// is sorted now, as mapMatrix_Render sorts it ( std::sort, the same compare: the same order ), the queue of the
+// particle vertex buffer takes the order of those lists ( the rest of the queue after them, as it was ), and the fill
+// runs at once. So the vertices of a run lie one after another, in the order of its draws. mapMatrix_Render
+// ( r__dsgraph_render.cpp ) then skips its sort and draws such a run with one call ( at most 4096 quads a call, the
+// index buffer ): r4_ps_merge_take gives an effect's place, r4_ps_merge_draw draws a run. Exact: the same vertices in
+// the same order with the same states ( an item whose object has a light object, or a list whose shader has the LOD
+// constant, goes the old way ). An effect with no particles draws nothing: skipped ( r4_ps_merge_zero; the
+// strict-sorted list too, r4_ps_zero_now ). r4_ps_merge_end - after the strict-sorted list ( render_forward ).
+// Створено (Ivan Danko, 2026-12-11): крок 2.3 нічного плану 2026-12-11, частина 1 = "r__ps_merge"
+// ( xrRender_console.cpp; 1 = увімкн., 0 = по-старому ). Прогін 57 виміряв прохід прозорого головного виду в бою
+// 40 NPC: граф рівня ( пріоритет 1 ) малює ~4080 спрайтів частинок за кадр у ~25 рядах; ряд = спрайти поспіль в
+// одному списку графа ( ті самі шейдери, стани, текстури й константи ) з тим самим режимом відсікання граней. Кожен
+// був окремим викликом. r4_ps_merge_begin ( r4_R_render.cpp, render_forward, перед r_dsgraph_render_graph( 1 ) ):
+// кожен список цього графа сортується одразу, як його сортує mapMatrix_Render ( std::sort, те саме порівняння: той
+// самий порядок ), черга буфера вершин частинок бере порядок цих списків ( решта черги після них, як була ), і
+// заповнення йде одразу. Тож вершини ряду лежать одна за одною в порядку його малювання. mapMatrix_Render
+// ( r__dsgraph_render.cpp ) тоді не сортує вдруге і малює такий ряд одним викликом ( до 4096 квадів за виклик,
+// індексний буфер ): r4_ps_merge_take дає місце ефекту, r4_ps_merge_draw малює ряд. Точно: ті самі вершини в тому
+// самому порядку з тими самими станами ( елемент, чий об'єкт має об'єкт світла, або список, чий шейдер має константу
+// LOD, іде по-старому ). Ефект без частинок нічого не малює: пропускається ( r4_ps_merge_zero; у списку строгого
+// сортування теж, r4_ps_zero_now ). r4_ps_merge_end - після списку строгого сортування ( render_forward ).
+namespace {
+bool r4_ps_merge_on = false; // r4_ps_merge_begin ran: the graph's lists are sorted, the queue is filled
+} // namespace
+
+void r4_ps_merge_begin() {
+    r4_ps_merge_on = false;
+    r4_ps_geom_state& g = r4_ps_geom;
+    if (!ps_r__ps_merge || g.broken || !ps_mt_particles_geom || RImplementation.phase != CRender::PHASE_NORMAL)
+        return;
+    r4_ps_geom_frame(g);
+    const u32 frame = Device.dwFrame;
+    const u32 placed = frame + 1; // the effects already in the new order ( the fill clears the mark )
+    xr_vector<CParticleEffect*>& order = g.order;
+    order.clear();
+    for (u32 pass = 0; pass < SHADER_PASSES_MAX; ++pass) {
+        R_dsgraph::mapMatrixVS& vs = RImplementation.mapMatrixPasses[1][pass];
+        for (auto* Nvs = vs.begin(); Nvs != vs.end(); ++Nvs)
+            for (auto* Ngs = Nvs->val.begin(); Ngs != Nvs->val.end(); ++Ngs)
+                for (auto* Nps = Ngs->val.begin(); Nps != Ngs->val.end(); ++Nps)
+                    for (auto* Ncs = Nps->val.mapCS.begin(); Ncs != Nps->val.mapCS.end(); ++Ncs)
+                        for (auto* Nst = Ncs->val.begin(); Nst != Ncs->val.end(); ++Nst)
+                            for (auto* Ntex = Nst->val.begin(); Ntex != Nst->val.end(); ++Ntex) {
+                                R_dsgraph::mapMatrixItems& items = Ntex->val;
+                                std::sort(items.begin(), items.end(),
+                                          [](const R_dsgraph::_MatrixItem& a, const R_dsgraph::_MatrixItem& b) {
+                                              return a.ssa > b.ssa;
+                                          });
+                                for (R_dsgraph::_MatrixItem& Ni : items) {
+                                    dxRender_Visual* V = Ni.pVisual;
+                                    if (!V || V->Type != MT_PARTICLE_EFFECT)
+                                        continue;
+                                    auto* e = static_cast<CParticleEffect*>(V);
+                                    if (e->ps_geom_queued != frame)
+                                        continue;
+                                    e->ps_geom_queued = placed;
+                                    order.push_back(e);
+                                }
+                            }
+    }
+    for (CParticleEffect* e : g.queue)
+        if (e->ps_geom_queued == frame)
+            order.push_back(e);
+    for (CParticleEffect* e : order)
+        e->ps_geom_queued = frame;
+    g.queue.swap(order);
+    order.clear();
+    r4_ps_geom_fill(g);
+    r4_ps_merge_on = true;
+}
+
+void r4_ps_merge_end() { r4_ps_merge_on = false; }
+
+bool r4_ps_merge_active() { return r4_ps_merge_on; }
+
+// an effect that can join a merged run: its place in the vertex buffer ( count 0 = no particles ) and its cull
+// mode ( 0 = none, 1 = CCW, 2 = CW )
+bool r4_ps_merge_take(dxRender_Visual* V, u32& offset, u32& count, u32& cull) {
+    if (!r4_ps_merge_on || !V || V->Type != MT_PARTICLE_EFFECT)
+        return false;
+    auto* e = static_cast<CParticleEffect*>(V);
+    if (!e->m_Def || !e->m_Def->m_Flags.is(CPEDef::dfSprite) || e->GetHudMode() ||
+        e->ps_geom_stamp != r4_ps_geom.stamp)
+        return false;
+    offset = e->ps_geom_offset;
+    count = e->ps_geom_count;
+    cull = e->m_Def->m_Flags.is(CPEDef::dfCulling) ? (e->m_Def->m_Flags.is(CPEDef::dfCullCCW) ? 1u : 2u) : 0u;
+    return true;
+}
+
+// an effect with no particles ( sorted_L1, r__dsgraph_render.cpp ): it draws nothing
+bool r4_ps_zero_now(dxRender_Visual* V) {
+    u32 offset = 0, count = 0, cull = 0;
+    return r4_ps_merge_take(V, offset, count, cull) && !count;
+}
+
+// a merged run's draw: the world is the identity ( the vertices are in the world already ), the frame's particle
+// vertex buffer, the run's cull mode, as r4_ps_geom_draw_one above; the caller set the list's states
+void r4_ps_merge_draw(u32 base, u32 end, u32 cull, u32 items) {
+    r4_ps_geom_state& g = r4_ps_geom;
+    if (!g.geom)
+        return;
+    RCache.set_xform_world(Fidentity);
+    RCache.set_Geometry(*g.geom);
+    RCache.set_CullMode(cull == 1 ? CULL_CCW : (cull == 2 ? CULL_CW : CULL_NONE));
+    u32 draws = 0;
+    for (u32 v = base; v < end; ++draws) {
+        const u32 n = std::min(end - v, r4_ps_geom_quads * 4);
+        RCache.Render(D3DPT_TRIANGLELIST, v, 0, n, 0, n / 2);
+        v += n;
+    }
+    RCache.set_CullMode(CULL_CCW);
+    if (ps_cpu_frame_stats && !Device.scopeLensPass) {
+        r4_pg_win.merge_items += double(items);
+        r4_pg_win.merge_draws += double(draws);
+    }
+}
+
+void r4_ps_merge_zero() {
+    if (ps_cpu_frame_stats && !Device.scopeLensPass)
+        r4_pg_win.merge_zero += 1;
+}
+
+void r4_ps_geom_print() {
+    const r4_pg_window& w = r4_pg_win;
+    if (w.frames) {
+        const double n = double(w.frames);
+        const double ms = 1000.0 / double(CPU::qpc_freq);
+        const double mb = 1.0 / (1024.0 * 1024.0);
+        const r4_ps_geom_state& g = r4_ps_geom;
+        Msg("* Particles part B ( mt_particles_geom %d ) [a frame, avg]: effects queued %.1f, built %.1f ( particles "
+            "%.0f ) in %.2f fills, %.3f ms ( slowest fill %.3f ms ) | sprite draws: from the buffer %.1f, the old way "
+            "%.1f | buffer %.1f MB, most asked in a frame %.1f MB%s",
+            ps_mt_particles_geom, w.queued / n, w.built / n, w.particles / n, w.fills / n, w.fill_ticks / n * ms,
+            w.fill_worst * ms, w.from_buffer / n, w.old_way / n, double(g.size) * mb, double(w.need_worst) * mb,
+            g.broken ? ", no buffer ( all the old way )" : "");
+        // Written by Ivan Danko, 2026-12-11: step 2.3 ruler and part 2 ( r4_ps_sorted_ruler, r4_ps_deferred_skipped
+        // above )
+        // Створено (Ivan Danko, 2026-12-11): лінійка кроку 2.3 і частина 2 ( r4_ps_sorted_ruler,
+        // r4_ps_deferred_skipped вище )
+        Msg("* Particles sorted ( step 2.3 ruler ) [a frame, avg]: list nodes %.1f, particle sprites %.1f in %.1f "
+            "runs | their draws now %.1f, level 1 %.1f, level 2 ( the most ) %.1f | deferred search skipped early "
+            "%.1f ( r__deferred_ps_skip %d )",
+            w.sorted_nodes / n, w.sorted_sprites / n, w.sorted_runs / n, w.sorted_sprites / n,
+            (w.sorted_sprites - w.sorted_same) / n, w.sorted_kinds / n, w.deferred_skipped / n,
+            ps_r__deferred_ps_skip);
+        // Written by Ivan Danko, 2026-12-11: the step 2.3 ruler, second build, and part 1 ( r4_ps_graph_ruler,
+        // r4_ps_distort_ruler, r4_ps_merge_draw above )
+        // Створено (Ivan Danko, 2026-12-11): друга збірка лінійки кроку 2.3 і частина 1 ( r4_ps_graph_ruler,
+        // r4_ps_distort_ruler, r4_ps_merge_draw вище )
+        Msg("* Particles graph ( step 2.3 ruler ) [a frame, avg]: sorted list effects with no particles %.1f | level "
+            "graph items %.1f: particle sprites %.1f in %.1f runs, effects with no particles %.1f | heat haze list: "
+            "particle sprites %.1f in %.1f runs | merged: %.1f effects in %.1f draws, %.1f with no particles skipped "
+            "( r__ps_merge %d )",
+            w.sorted_zero / n, w.graph_items / n, w.graph_sprites / n, w.graph_runs / n, w.graph_zero / n,
+            w.distort_sprites / n, w.distort_runs / n, w.merge_items / n, w.merge_draws / n, w.merge_zero / n,
+            ps_r__ps_merge);
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - the particle effects
+        // in the shadow maps
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - ефекти частинок у
+        // картах тіней
+        const double* sn = w.smap_note;
+        const auto& sv = w.smap_view;
+        // Edited by Ivan Danko, 2026-12-10: Crowd F-2 - the field "skipped early": the particle effects and groups
+        // the shadow maps' searches skipped before their lists ( r4_ps_smap_skipped above; "r__smap_ps_skip" )
+        // Змінено (Ivan Danko, 2026-12-10): Crowd F-2 - поле "skipped early": ефекти й групи частинок, які пошуки
+        // карт тіней пропустили до своїх списків ( r4_ps_smap_skipped вище; "r__smap_ps_skip" )
+        Msg("* Particles in shadow views ( Crowd C-4 ) [a frame, avg]: reached %.1f, into the passes "
+            "%.1f, into the strict-sorted list %.1f, rejected %.1f, into the heat haze list %.1f | drawn "
+            "into the maps %.1f ( particles %.0f ) | lamp views %.1f: drawn %.1f, transparent pass %.1f, "
+            "of it only for the sorted list %.1f | sun views %.1f: drawn %.1f, transparent pass %.1f, of "
+            "it only for the sorted list %.1f | -tsh %s | skipped early %.1f",
+            sn[0] / n, sn[1] / n, sn[2] / n, (sn[0] - sn[1] - sn[2]) / n, sn[3] / n, w.smap_draws / n,
+            w.smap_particles / n, sv[0][0] / n, sv[0][1] / n, sv[0][2] / n, sv[0][3] / n, sv[1][0] / n,
+            sv[1][1] / n, sv[1][2] / n, sv[1][3] / n, RImplementation.o.Tshadows ? "on" : "off",
+            w.smap_skipped / n);
+    }
+    r4_pg_win = r4_pg_window();
+}
 #endif
 
 void CParticleEffect::Render(float) {
@@ -837,14 +1438,28 @@ void CParticleEffect::Render(float) {
     ParticleManager()->GetParticles(m_HandleEffect, particles, p_cnt);
 
     if (p_cnt) {
+#if RENDER == R_R4
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - an effect drawn into
+        // a shadow map, and its particles ( r4_pg_win above; "cpu_frame_stats 1" only, the 3D scope
+        // lens view not counted )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - ефект,
+        // намальований у карту тіні, і його частинки ( r4_pg_win вище; лише "cpu_frame_stats 1",
+        // вид 3D-приціла не лічиться )
+        if (ps_cpu_frame_stats && RImplementation.phase == CRender::PHASE_SMAP && !Device.scopeLensPass) {
+            r4_pg_win.smap_draws += 1;
+            r4_pg_win.smap_particles += double(p_cnt);
+        }
+#endif
         if (m_Def && m_Def->m_Flags.is(CPEDef::dfSprite)) {
 #if RENDER == R_R4
             // Written by Ivan Danko, 2026-11-18: FPS plan step 2b part B - the vertices from the frame's
             // particle vertex buffer, built for all the effects at once ( r4_ps_geom_draw above ); the
             // code below is the old way, for what is not there.
-            // РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РєСЂРѕРє 2Р± РїР»Р°РЅСѓ FPS, С‡Р°СЃС‚РёРЅР° B - РІРµСЂС€РёРЅРё Р· Р±СѓС„РµСЂР° РІРµСЂС€РёРЅ
-            // С‡Р°СЃС‚РёРЅРѕРє РєР°РґСЂСѓ, Р·Р±СѓРґРѕРІР°РЅС– РґР»СЏ РІСЃС–С… РµС„РµРєС‚С–РІ СЂР°Р·РѕРј ( r4_ps_geom_draw РІРёС‰Рµ ); РєРѕРґ РЅРёР¶С‡Рµ -
-            // СЃС‚Р°СЂРёР№ С€Р»СЏС… РґР»СЏ С‚РѕРіРѕ, С‡РѕРіРѕ С‚Р°Рј РЅРµРјР°С”.
+            // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - вершини з буфера вершин
+            // частинок кадру, збудовані для всіх ефектів разом ( r4_ps_geom_draw вище ); код нижче -
+            // старий шлях для того, чого там немає.
+            // Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+            // Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
             if (r4_ps_geom_draw(*this, p_cnt))
                 return;
 #endif
@@ -856,10 +1471,10 @@ void CParticleEffect::Render(float) {
             // of work fills them right here. Handing that one piece to a task worker and waiting for it
             // cost more than the work itself, and a far view draws hundreds of effects a frame. Bigger
             // effects are cut into pieces as before; the #else part is the code as it was.
-            // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-14): РєСЂРѕРє 1 РІРёРїСЂР°РІР»РµРЅРЅСЏ FPS - РµС„РµРєС‚, РІРµСЂС€РёРЅРё СЏРєРѕРіРѕ С” РѕРґРЅРёРј
-            // С€РјР°С‚РєРѕРј СЂРѕР±РѕС‚Рё, Р·Р°РїРѕРІРЅСЋС” С—С… РѕРґСЂР°Р·Сѓ С‚СѓС‚. РџРµСЂРµРґР°С‡Р° С†СЊРѕРіРѕ С€РјР°С‚РєР° СЂРѕР±РѕС‡РѕРјСѓ РїРѕС‚РѕРєСѓ Р№
-            // РѕС‡С–РєСѓРІР°РЅРЅСЏ РЅР° РЅСЊРѕРіРѕ РєРѕС€С‚СѓРІР°Р»Рё Р±С–Р»СЊС€Рµ Р·Р° СЃР°РјСѓ СЂРѕР±РѕС‚Сѓ, Р° РґР°Р»СЊРЅС–Р№ РІРёРґ РјР°Р»СЋС” СЃРѕС‚РЅС– РµС„РµРєС‚С–РІ
-            // Р·Р° РєР°РґСЂ. Р‘С–Р»СЊС€С– РµС„РµРєС‚Рё РґС–Р»СЏС‚СЊСЃСЏ РЅР° С€РјР°С‚РєРё, СЏРє С– СЂР°РЅС–С€Рµ; Сѓ С‡Р°СЃС‚РёРЅС– #else - РєРѕРґ Р±РµР· Р·РјС–РЅ.
+            // Змінено (Ivan Danko, 2026-11-14): крок 1 виправлення FPS - ефект, вершини якого є одним
+            // шматком роботи, заповнює їх одразу тут. Передача цього шматка робочому потоку й
+            // очікування на нього коштували більше за саму роботу, а дальній вид малює сотні ефектів
+            // за кадр. Більші ефекти діляться на шматки, як і раніше; у частині #else - код без змін.
             size_t nWorkers = ttapi.threads.size();
 
             if (p_cnt < nWorkers * 20)
@@ -874,7 +1489,7 @@ void CParticleEffect::Render(float) {
                 prsParam.pPE = this;
                 ParticleRenderStream((void*)&prsParam);
             } else {
-                // РљР РРўРР§РќРР™ Р¤Р†РљРЎ: Р‘РµР·РїРµС‡РЅР° РїР°Рј'СЏС‚СЊ (std::vector) Р·Р°РјС–СЃС‚СЊ _alloca
+                // КРИТИЧНИЙ ФІКС: Безпечна пам'ять (std::vector) замість _alloca
                 std::vector<PRS_PARAMS> prsParams(nWorkers);
 
                 u32 nSlice = p_cnt / 128;
@@ -899,7 +1514,7 @@ void CParticleEffect::Render(float) {
             if (p_cnt < nWorkers * 20)
                 nWorkers = 1;
 
-            // РљР РРўРР§РќРР™ Р¤Р†РљРЎ: Р‘РµР·РїРµС‡РЅР° РїР°Рј'СЏС‚СЊ (std::vector) Р·Р°РјС–СЃС‚СЊ _alloca
+            // КРИТИЧНИЙ ФІКС: Безпечна пам'ять (std::vector) замість _alloca
             std::vector<PRS_PARAMS> prsParams(nWorkers);
 
             u32 nSlice = p_cnt / 128;

@@ -3,9 +3,9 @@
 	     Written by Ivan Danko, 2026-11-18: item 9 stage F + FPS plan step 2 - the layout of our
 	     "Wind Leaves Settings" window ( Weather_ATMOS ui_wl_menu.xml ) with the engine settings;
 	     the sliders as in the "SSS Settings" window ( ui_sss_menu.xml ).
-	     Ð¡Ñ‚Ð²Ð¾Ñ€ÐµÐ½Ð¾ (Ivan Danko, 2026-11-18): Ð¿ÑƒÐ½ÐºÑ‚ 9 ÐµÑ‚Ð°Ð¿ F + ÐºÑ€Ð¾Ðº 2 Ð¿Ð»Ð°Ð½Ñƒ FPS - Ñ€Ð¾Ð·Ð¼Ñ–Ñ‚ÐºÐ° Ð½Ð°ÑˆÐ¾Ð³Ð¾
-	     Ð²Ñ–ÐºÐ½Ð° "Wind Leaves Settings" ( Weather_ATMOS ui_wl_menu.xml ) Ð· Ð½Ð°Ð»Ð°ÑˆÑ‚ÑƒÐ²Ð°Ð½Ð½ÑÐ¼Ð¸ Ñ€ÑƒÑˆÑ–Ñ;
-	     Ð¿Ð¾Ð²Ð·ÑƒÐ½ÐºÐ¸ - ÑÐº Ñƒ Ð²Ñ–ÐºÐ½Ñ– "SSS Settings" ( ui_sss_menu.xml ). -->
+	     Ñòâîðåíî (Ivan Danko, 2026-11-18): ïóíêò 9 åòàï F + êðîê 2 ïëàíó FPS - ðîçì³òêà íàøîãî
+	     â³êíà "Wind Leaves Settings" ( Weather_ATMOS ui_wl_menu.xml ) ç íàëàøòóâàííÿìè ðóø³ÿ;
+	     ïîâçóíêè - ÿê ó â³êí³ "SSS Settings" ( ui_sss_menu.xml ). -->
 	<background width="1024" height="768">
 		<auto_static x="190" y="250" width="336" height="176">
 			<texture width="336" height="176">ui\video_window</texture>

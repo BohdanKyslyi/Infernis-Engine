@@ -40,10 +40,10 @@ void noise3Init() {
     // the turbulence table as in Monolith (xrParticles\noise.cpp: srand(1) + rand() of the MSVC
     // runtime). The same generator runs here on a local seed, so the table is Anomaly's and nobody
     // else's random sequence is touched. Off = the code as it was.
-    // Р—РјС–РЅРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - Р· СѓРІС–РјРєРЅРµРЅРѕСЋ РїРѕРІРµРґС–РЅРєРѕСЋ Anomaly (psystem.h)
-    // С‚Р°Р±Р»РёС†СЏ Р·Р°РІРёС…СЂРµРЅСЊ СЏРє Сѓ Monolith (xrParticles\noise.cpp: srand(1) + rand() СЃРµСЂРµРґРѕРІРёС‰Р° MSVC). РўРѕР№
-    // СЃР°РјРёР№ РіРµРЅРµСЂР°С‚РѕСЂ РїСЂР°С†СЋС” С‚СѓС‚ РЅР° РІР»Р°СЃРЅРѕРјСѓ Р·РµСЂРЅС–, С‚РѕР¶ С‚Р°Р±Р»РёС†СЏ СЏРє РІ Anomaly, Р° С‡СѓР¶С– РїРѕСЃР»С–РґРѕРІРЅРѕСЃС‚С–
-    // РІРёРїР°РґРєРѕРІРёС… С‡РёСЃРµР» РЅРµ Р·Р°С‡С–РїР°СЋС‚СЊСЃСЏ. Р’РёРјРєРЅРµРЅРѕ = РєРѕРґ Р±РµР· Р·РјС–РЅ.
+    // Змінено (Ivan Danko, 2026-11-17): крок 2 плану FPS - з увімкненою поведінкою Anomaly (psystem.h)
+    // таблиця завихрень як у Monolith (xrParticles\noise.cpp: srand(1) + rand() середовища MSVC). Той
+    // самий генератор працює тут на власному зерні, тож таблиця як в Anomaly, а чужі послідовності
+    // випадкових чисел не зачіпаються. Вимкнено = код без змін.
     if (PAPI::AnomalyMode()) {
         u32 seed = 1;
         auto msvc_rand = [&seed]() -> int {
@@ -130,10 +130,10 @@ float noise3(const Fvector& vec) {
     alignas(16) float r0[4], r1[4];
 
 #ifndef _EDITOR
-    // РђРїР°СЂР°С‚РЅР° Р°РєСЃРµР»РµСЂР°С†С–СЏ (SSE2)
-    // Р—Р°РјС–СЃС‚СЊ С‚СЂСЊРѕС… РѕРєСЂРµРјРёС… РїСЂРѕСЂР°С…СѓРЅРєС–РІ X, Y, Z, РІСЃС– РєРѕРѕСЂРґРёРЅР°С‚Рё РѕР±С‡РёСЃР»СЋСЋС‚СЊСЃСЏ РѕРґРЅРѕС‡Р°СЃРЅРѕ РІ 128-Р±С–С‚РЅРѕРјСѓ СЂРµРіС–СЃС‚СЂС–
+    // Апаратна акселерація (SSE2)
+    // Замість трьох окремих прорахунків X, Y, Z, всі координати обчислюються одночасно в 128-бітному регістрі
     
-    __m128 v_vec = _mm_set_ps(0.0f, vec[2], vec[1], vec[0]); // Р—Р°РІР°РЅС‚Р°Р¶СѓС”РјРѕ РєРѕРѕСЂРґРёРЅР°С‚Рё [0, Z, Y, X]
+    __m128 v_vec = _mm_set_ps(0.0f, vec[2], vec[1], vec[0]); // Завантажуємо координати [0, Z, Y, X]
     __m128 v_10k = _mm_set1_ps(10000.0f);
     __m128 v_t = _mm_add_ps(v_vec, v_10k);                   // t = vec[i] + 10000.f
     
@@ -145,7 +145,7 @@ float noise3(const Fvector& vec) {
     __m128 v_1 = _mm_set1_ps(1.0f);
     __m128 v_r1 = _mm_sub_ps(v_r0, v_1);                     // r1 = r0 - 1.f
 
-    // Р’РёС‚СЏРіСѓРІР°РЅРЅСЏ СЂРµР·СѓР»СЊС‚Р°С‚С–РІ
+    // Витягування результатів
     alignas(16) int tt_arr[4];
     _mm_store_si128((__m128i*)tt_arr, v_tt);
     _mm_store_ps(r0, v_r0);
@@ -156,7 +156,7 @@ float noise3(const Fvector& vec) {
         b1[i] = (b0[i] + 1) & (B - 1);
     }
 #else
-    // Fallback РґР»СЏ СЂРµРґР°РєС‚РѕСЂР° (Р±РµР· SIMD)
+    // Fallback для редактора (без SIMD)
     for (int i = 0; i < 3; ++i) {
         float t = vec[i] + 10000.f;
         int tt = static_cast<int>(std::floor(t));

@@ -1120,7 +1120,15 @@ LPCSTR CScriptGameObject::sound_prefix() const {
     return (*custom_monster->sound().sound_prefix());
 }
 
+// Written by Ivan Danko, 2026-12-12: ruler S1 ( script_binder.cpp ) - the sound prefix set from Lua timed while a
+// measured net_spawn runs ( what 4 ); no timing at other times
+// Написано (Ivan Danko, 2026-12-12): замір S1 ( script_binder.cpp ) - префікс звуку з Lua вимірюється, поки йде
+// виміряний net_spawn ( what 4 ); в інший час без заміру
+u64 slr_cpp_now();
+void slr_cpp_add(u32 what, u64 start);
+
 void CScriptGameObject::sound_prefix(LPCSTR sound_prefix) {
+    const u64 slr_start = slr_cpp_now();
     CCustomMonster* custom_monster = smart_cast<CCustomMonster*>(&object());
     if (!custom_monster) {
         ai().script_engine().script_log(
@@ -1130,6 +1138,7 @@ void CScriptGameObject::sound_prefix(LPCSTR sound_prefix) {
     }
 
     custom_monster->sound().sound_prefix(sound_prefix);
+    slr_cpp_add(4, slr_start);
 }
 
 bool CScriptGameObject::is_weapon_going_to_be_strapped(CScriptGameObject const* object) const {

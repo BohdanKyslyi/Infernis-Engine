@@ -47,6 +47,12 @@ light::~light() {
         if (this == l) l = nullptr;
     }
 #endif // (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut - the lists of the cut ( Light_DB.cpp ) lose this light
+    // Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - списки зрізу ( Light_DB.cpp ) втрачають це світло
+    if (r4_shot)
+        RImplementation.Lights.shot_cut_forget(this);
+#endif
 }
 
 #if (RENDER == R_R2) || (RENDER == R_R3) || (RENDER == R_R4)
@@ -92,6 +98,13 @@ void light::set_active(bool a) {
     if (a) {
         if (flags.bActive) return;
         flags.bActive = true;
+#if RENDER == R_R4
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-3 ( plan step 3c; r2_R_lights.cpp ) -
+        // the time this light was switched on
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-3 ( крок 3в плану; r2_R_lights.cpp ) -
+        // час, коли це світло увімкнули
+        r4_on_time = Device.dwTimeGlobal;
+#endif
         spatial_register();
         spatial_move();
 
@@ -313,6 +326,16 @@ void light::export_(light_Package& package) {
                 if (RImplementation.o.ssfx_sss)
                     L->flags.bActive = true;
 #endif
+#if RENDER == R_R4
+                // Written by Ivan Danko, 2026-12-10: Crowd ruler C-3 ( plan step 3c; r2_R_lights.cpp ) -
+                // the face takes its light's switch-on time and level flag ( set_active() never runs
+                // for a face )
+                // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-3 ( крок 3в плану;
+                // r2_R_lights.cpp ) - грань бере час увімкнення свого світла і ознаку світла рівня
+                // ( set_active() для грані не викликається )
+                L->r4_on_time = r4_on_time;
+                L->r4_level = flags.bStatic != 0;
+#endif
 
 #if (RENDER == R_R3) || (RENDER == R_R4)
                 if (RImplementation.o.dx10_msaa) {
@@ -370,7 +393,15 @@ extern float r_ssaGLOD_start, r_ssaGLOD_end;
 extern float ps_r2_slight_fade;
 
 float light::get_LOD() const {
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-11: the shot shadow cut, fix 1 - a cut light keeps the fade it had with the
+    // shadow ( r4_shot_lod, Light_DB.cpp shot_cut_end; a spot's colour in accum_spot )
+    // Змінено (Ivan Danko, 2026-12-11): зріз тіней пострілів, виправлення 1 - зрізане світло зберігає згасання, яке
+    // мало з тінню ( r4_shot_lod, Light_DB.cpp shot_cut_end; колір прожектора в accum_spot )
+    if (!flags.bShadow) return r4_shot_cut ? r4_shot_lod : 1.f;
+#else
     if (!flags.bShadow) return 1.f;
+#endif
     const float distSQ = Device.vCameraPosition.distance_to_sqr(spatial.sphere.P) + EPS;
 
     // Screen Space Shaders: the SSS pass sorts its light slots by this value.
@@ -381,3 +412,25 @@ float light::get_LOD() const {
     // МАКСИМАЛЬНА ОПТИМІЗАЦІЯ: Безпечний std::clamp
     return std::sqrt(std::clamp((ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.f, 1.f));
 }
+
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut, fix 1 ( review ) - the fade the six faces of this point
+// light would have with the shadow ( export_ gives each face range * RSQRTDIV2 and a centre that far along cmDir;
+// get_LOD above ), averaged: a cut light is drawn in one pass ( accum_point ) with one colour
+// Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів, виправлення 1 ( перевірка ) - згасання, яке мали б
+// шість граней цього точкового світла з тінню ( export_ дає кожній грані range * RSQRTDIV2 і центр на цій
+// відстані вздовж cmDir; get_LOD вище ), середнє: зрізане світло малюється одним проходом ( accum_point ) з одним
+// кольором
+float light::r4_shot_face_lod() const {
+    const float R = range * RSQRTDIV2;
+    float sum = 0.f;
+    for (const Fvector& D : cmDir) {
+        Fvector P;
+        P.mad(position, D, R);
+        const float distSQ = Device.vCameraPosition.distance_to_sqr(P) + EPS;
+        const float ssa = ps_r2_slight_fade * R / distSQ;
+        sum += std::sqrt(std::clamp((ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.f, 1.f));
+    }
+    return sum / 6.f;
+}
+#endif

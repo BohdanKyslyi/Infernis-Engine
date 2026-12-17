@@ -4,6 +4,12 @@
 #include "xrRenderCommon/FBasicVisual.h"
 
 #include "r4_R_sun_support.h"
+// Edited by Ivan Danko, 2026-12-03: plan step 3.1 "visibility measurement" ( r4_frame_parts.h )
+// Змінено (Ivan Danko, 2026-12-03): крок 3.1 плану "замір видимості" ( r4_frame_parts.h )
+#include "r4_frame_parts.h"
+// Written by Ivan Danko, 2026-12-15: step 2.1 part 3 ( "r__sun_early" ) - the cascades' searches made by task workers
+// Створено (Ivan Danko, 2026-12-15): крок 2.1, частина 3 ( "r__sun_early" ) - пошуки каскадів роблять робочі потоки
+#include "r4_lamp_lists.h"
 
 const float tweak_COP_initial_offs = 1200.f;
 const float tweak_ortho_xform_initial_offs = 1000.f; //. ?
@@ -749,6 +755,15 @@ void CRender::render_sun() {
         bool bNormal = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
         bool bSpecial =
             mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - this sun shadow
+        // view's map: drawn, with the transparent shadow pass, that pass only for the strict-sorted
+        // list ( r4_ps_smap_view, ParticleEffect.cpp; "cpu_frame_stats 1" only )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - карта цього виду
+        // тіні сонця: намальована, з прозорим проходом тіні, цей прохід лише для строго
+        // відсортованого списку ( r4_ps_smap_view, ParticleEffect.cpp; лише "cpu_frame_stats 1" )
+        if (ps_cpu_frame_stats)
+            r4_ps_smap_view(false, bNormal || bSpecial, bSpecial,
+                            bSpecial && !(mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size()));
         if (bNormal || bSpecial) {
             Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
             RCache.set_xform_world(Fidentity);
@@ -985,6 +1000,15 @@ void CRender::render_sun_near() {
         bool bNormal = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
         bool bSpecial =
             mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - this sun shadow
+        // view's map: drawn, with the transparent shadow pass, that pass only for the strict-sorted
+        // list ( r4_ps_smap_view, ParticleEffect.cpp; "cpu_frame_stats 1" only )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - карта цього виду
+        // тіні сонця: намальована, з прозорим проходом тіні, цей прохід лише для строго
+        // відсортованого списку ( r4_ps_smap_view, ParticleEffect.cpp; лише "cpu_frame_stats 1" )
+        if (ps_cpu_frame_stats)
+            r4_ps_smap_view(false, bNormal || bSpecial, bSpecial,
+                            bSpecial && !(mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size()));
         if (bNormal || bSpecial) {
             Target->phase_smap_direct(fuckingsun, SE_SUN_NEAR);
             RCache.set_xform_world(Fidentity);
@@ -1079,6 +1103,226 @@ void CRender::init_cacades() {
     // 		size *= MAP_GROW_FACTOR;
     // 	}
     /// 	m_sun_cascades[m_sun_cascades.size()-1].size = 80;
+}
+
+// Written by Ivan Danko, 2026-12-15: step 2.1 part 3 ( "r__sun_early", r4_lamp_lists.h ) - the inputs of the cascades'
+// cull values, copied by the main thread when the job is handed out ( r2_R_lights.cpp r4_sun_post, after the scene ):
+// the test of bSUN and of the cascades' path ( r4_R_render.cpp Render ), the sun shafts' rule of render_sun_cascades
+// Створено (Ivan Danko, 2026-12-15): крок 2.1, частина 3 ( "r__sun_early", r4_lamp_lists.h ) - входи значень
+// відсікання каскадів, скопійовані головним потоком, коли задачу видають ( r2_R_lights.cpp r4_sun_post, після
+// сцени ): перевірка bSUN і шляху каскадів ( r4_R_render.cpp Render ), правило сонячних променів з
+// render_sun_cascades
+bool r4_sun_job_in(r4_sun_in& in) {
+    CRender& R = RImplementation;
+    light* L = (light*)R.Lights.sun_adapted._get();
+    if (!L || !ps_r2_ls_flags.test(R2FLAG_SUN) || !(u_diffuse2s(L->color.r, L->color.g, L->color.b) > EPS) ||
+        R.o.sunstatic || ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD))
+        return false;
+    const u32 n = u32(R.m_sun_cascades.size());
+    if (n == 0 || n > R4_SUN_MAX || R.Sectors.empty())
+        return false;
+    in.project = Device.mProject;
+    in.view = Device.mView;
+    in.cam_pos = Device.vCameraPosition;
+    in.cam_dir = Device.vCameraDirection;
+    in.sun_pos = L->position;
+    in.sun_dir = L->direction;
+    const bool shafts = R.Target->need_to_render_sunshafts();
+    for (u32 i = 0; i < n; ++i) {
+        in.size[i] = R.m_sun_cascades[i].size;
+        in.reset[i] = R.m_sun_cascades[i].reset_chain || (shafts && i == n - 1);
+    }
+    in.count = n;
+    in.smapsize = R.o.smapsize;
+    return true;
+}
+
+// Written by Ivan Danko, 2026-12-15: step 2.1 part 3 - the cull values of cascade "last" for a task worker: the steps
+// of render_sun_cascade below with the copied inputs, for the cascades before it too ( each one gives its view frustum
+// rays to the next one, as m_sun_cascades[ i + 1 ].rays ). It writes nothing else ( m_sun_cascades and the sun stay as
+// they are ). FPU::m64r: the same rounding as the main thread's block ( x64: _RC_NEAR, xrCore\_math.cpp ).
+// Створено (Ivan Danko, 2026-12-15): крок 2.1, частина 3 - значення відсікання каскаду "last" для робочого потоку:
+// кроки render_sun_cascade нижче зі скопійованими входами, і для каскадів перед ним ( кожен дає промені піраміди
+// виду наступному, як m_sun_cascades[ i + 1 ].rays ). Більше нічого не пише ( m_sun_cascades і сонце лишаються як
+// є ). FPU::m64r: те саме округлення, що й у блоці головного потоку ( x64: _RC_NEAR, xrCore\_math.cpp ).
+void r4_sun_job_values(const r4_sun_in& in, u32 last, r4_sun_out& out) {
+    FPU::m64r();
+    // calculate view-frustum bounds in world space
+    Fmatrix ex_project, ex_full, ex_full_inverse;
+    {
+        ex_project = in.project;
+        ex_full.mul(ex_project, in.view);
+        D3DXMatrixInverse((D3DXMATRIX*)&ex_full_inverse, 0, (D3DXMATRIX*)&ex_full);
+    }
+
+    // Search for default sector - assume "default" or "outdoor" sector is the largest one
+    CSector* largest_sector = 0;
+    float largest_sector_vol = 0;
+    for (u32 s = 0; s < RImplementation.Sectors.size(); s++) {
+        CSector* S = (CSector*)RImplementation.Sectors[s];
+        dxRender_Visual* V = S->root();
+        float vol = V->vis.box.getvolume();
+        if (vol > largest_sector_vol) {
+            largest_sector_vol = vol;
+            largest_sector = S;
+        }
+    }
+
+    xr_vector<sun::ray> rays; // the view frustum rays the cascade before gave
+    for (u32 cascade_ind = 0; cascade_ind <= last; ++cascade_ind) {
+        CFrustum& cull_frustum = out.frustum;
+        xr_vector<Fplane> cull_planes;
+        Fvector3 cull_COP;
+        Fmatrix cull_xform;
+        // Lets begin from base frustum
+        Fmatrix fullxform_inv = ex_full_inverse;
+
+        // COP - 100 km away
+        cull_COP.mad(in.cam_pos, in.sun_dir, -tweak_COP_initial_offs);
+
+        // Create approximate ortho-xform
+        // view: auto find 'up' and 'right' vectors
+        Fmatrix mdir_View, mdir_Project;
+        Fvector L_dir, L_up, L_right, L_pos;
+        L_pos.set(in.sun_pos);
+        L_dir.set(in.sun_dir).normalize();
+        L_right.set(1, 0, 0);
+        if (xr::abs(L_right.dotproduct(L_dir)) > .99f)
+            L_right.set(0, 0, 1);
+        L_up.crossproduct(L_dir, L_right).normalize();
+        L_right.crossproduct(L_up, L_dir).normalize();
+        mdir_View.build_camera_dir(L_pos, L_dir, L_up);
+
+#ifdef _DEBUG
+        typedef FixedConvexVolume<true> t_cuboid;
+#else
+        typedef FixedConvexVolume<false> t_cuboid;
+#endif
+
+        t_cuboid light_cuboid;
+        {
+            // Initialize the first cascade rays, then each cascade will initialize rays for next one.
+            if (cascade_ind == 0 || in.reset[cascade_ind]) {
+                Fvector3 near_p, edge_vec;
+                for (int p = 0; p < 4; p++) {
+                    near_p = wform(fullxform_inv, corners[facetable[4][p]]);
+
+                    edge_vec = wform(fullxform_inv, corners[facetable[5][p]]);
+                    edge_vec.sub(near_p);
+                    edge_vec.normalize();
+
+                    light_cuboid.view_frustum_rays.push_back(sun::ray(near_p, edge_vec));
+                }
+            } else
+                light_cuboid.view_frustum_rays = rays;
+
+            light_cuboid.view_ray.P = in.cam_pos;
+            light_cuboid.view_ray.D = in.cam_dir;
+            light_cuboid.light_ray.P = L_pos;
+            light_cuboid.light_ray.D = L_dir;
+        }
+
+        // THIS NEED TO BE A CONSTATNT
+        Fplane light_top_plane;
+        light_top_plane.build_unit_normal(L_pos, L_dir);
+        float dist = light_top_plane.classify(in.cam_pos);
+
+        float map_size = in.size[cascade_ind];
+        D3DXMatrixOrthoOffCenterLH((D3DXMATRIX*)&mdir_Project, -map_size * 0.5f, map_size * 0.5f,
+                                   -map_size * 0.5f, map_size * 0.5f, 0.1,
+                                   dist + /*sqrt(2)*/ 1.41421f * map_size);
+
+        // build viewport xform
+        float view_dim = float(in.smapsize);
+        Fmatrix m_viewport = { view_dim / 2.f, 0.0f,           0.0f, 0.0f, 0.0f, -view_dim / 2.f,
+                               0.0f,           0.0f,           0.0f, 0.0f, 1.0f, 0.0f,
+                               view_dim / 2.f, view_dim / 2.f, 0.0f, 1.0f };
+        Fmatrix m_viewport_inv;
+        D3DXMatrixInverse((D3DXMATRIX*)&m_viewport_inv, 0, (D3DXMATRIX*)&m_viewport);
+
+        // snap view-position to pixel
+        cull_xform.mul(mdir_Project, mdir_View);
+        Fmatrix cull_xform_inv;
+        cull_xform_inv.invert(cull_xform);
+
+        for (int p = 0; p < 8; p++) {
+            Fvector3 xf = wform(cull_xform_inv, corners[p]);
+            light_cuboid.light_cuboid_points[p] = xf;
+        }
+
+        // only side planes
+        for (int plane = 0; plane < 4; plane++)
+            for (int pt = 0; pt < 4; pt++) {
+                int asd = facetable[plane][pt];
+                light_cuboid.light_cuboid_polys[plane].points[pt] = asd;
+            }
+
+        Fvector lightXZshift;
+        light_cuboid.compute_caster_model_fixed(cull_planes, lightXZshift, in.size[cascade_ind],
+                                                in.reset[cascade_ind]);
+
+        // Initialize rays for the next cascade ( the cascades before "last" give only them )
+        if (cascade_ind < last) {
+            rays = light_cuboid.view_frustum_rays;
+            continue;
+        }
+
+        Fvector cam_shifted = L_pos;
+        cam_shifted.add(lightXZshift);
+
+        // rebuild the view transform with the shift.
+        mdir_View.identity();
+        mdir_View.build_camera_dir(cam_shifted, L_dir, L_up);
+        cull_xform.identity();
+        cull_xform.mul(mdir_Project, mdir_View);
+        cull_xform_inv.invert(cull_xform);
+
+        // Create frustum for query
+        cull_frustum._clear();
+        for (u32 p = 0; p < cull_planes.size(); p++)
+            cull_frustum._add(cull_planes[p]);
+
+        {
+            Fvector cam_proj = in.cam_pos;
+            const float align_aim_step_coef = 4.f;
+            cam_proj.set(floorf(cam_proj.x / align_aim_step_coef) + align_aim_step_coef / 2,
+                         floorf(cam_proj.y / align_aim_step_coef) + align_aim_step_coef / 2,
+                         floorf(cam_proj.z / align_aim_step_coef) + align_aim_step_coef / 2);
+            cam_proj.mul(align_aim_step_coef);
+            Fvector cam_pixel = wform(cull_xform, cam_proj);
+            cam_pixel = wform(m_viewport, cam_pixel);
+            Fvector shift_proj = lightXZshift;
+            cull_xform.transform_dir(shift_proj);
+            m_viewport.transform_dir(shift_proj);
+
+            const float align_granularity = 4.f;
+            shift_proj.x = shift_proj.x > 0 ? align_granularity : -align_granularity;
+            shift_proj.y = shift_proj.y > 0 ? align_granularity : -align_granularity;
+            shift_proj.z = 0;
+
+            cam_pixel.x = cam_pixel.x / align_granularity - floorf(cam_pixel.x / align_granularity);
+            cam_pixel.y = cam_pixel.y / align_granularity - floorf(cam_pixel.y / align_granularity);
+            cam_pixel.x *= align_granularity;
+            cam_pixel.y *= align_granularity;
+            cam_pixel.z = 0;
+
+            cam_pixel.sub(shift_proj);
+
+            m_viewport_inv.transform_dir(cam_pixel);
+            cull_xform_inv.transform_dir(cam_pixel);
+            Fvector diff = cam_pixel;
+            const float sign_test = -1.f; // render_sun_cascade: a static -1.f nobody writes
+            diff.mul(sign_test);
+            Fmatrix adjust;
+            adjust.translate(diff);
+            cull_xform.mulB_44(adjust);
+        }
+
+        out.sector = largest_sector;
+        out.xform = cull_xform;
+        out.cop = cull_COP;
+    }
+    FPU::m24r();
 }
 
 void CRender::render_sun_cascades() {
@@ -1330,17 +1574,53 @@ void CRender::render_sun_cascade(u32 cascade_ind) {
     }
 
     // Fill the database
+    // Edited by Ivan Danko, 2026-12-03: plan step 3.1 - this cascade's search, measured
+    // Змінено (Ivan Danko, 2026-12-03): крок 3.1 - пошук цього каскаду, заміряний
+    // Written by Ivan Danko, 2026-12-08: ruler 2-0 - this search's static meshes, their inserts ( r4_frame_parts.h )
+    // Створено (Ivan Danko, 2026-12-08): замір 2-0 - статичні меші цього пошуку, їхні вставки ( r4_frame_parts.h )
+    r4_vis_split_begin();
+    const u64 vis_start = r4_vis_now();
+    // Written by Ivan Danko, 2026-12-15: step 2.1 part 3 ( "r__sun_early", r4_lamp_lists.h ) - the worker's search of
+    // this cascade is taken only when the values above are the same bit for bit ( the wait for its task is in this
+    // part of the frame )
+    // Створено (Ivan Danko, 2026-12-15): крок 2.1, частина 3 ( "r__sun_early", r4_lamp_lists.h ) - пошук цього каскаду
+    // від робочого потоку береться лише тоді, коли значення вище ті самі біт у біт ( очікування його задачі - у цій
+    // частині кадру )
+    r4_sun_arm(cascade_ind, cull_sector, cull_frustum, cull_xform, cull_COP);
+    // Written by Ivan Danko, 2026-12-16: step 1.3, "r__mt_bones 2" ( r4_lamp_lists.h ) - this search marks the
+    // skeletons it asks for, counts its calls and runs the bones phase of the objects it draws ( r4_mtb_sun_mark,
+    // r4_R_render.cpp )
+    // Створено (Ivan Danko, 2026-12-16): крок 1.3, "r__mt_bones 2" ( r4_lamp_lists.h ) - цей пошук позначає скелети,
+    // кістки яких він просить, лічить свої виклики і виконує фазу кісток об'єктів, які він малює ( r4_mtb_sun_mark,
+    // r4_R_render.cpp )
+    r4_mtb_sun_mark(true);
     r_dsgraph_render_subspace(cull_sector, &cull_frustum, cull_xform, cull_COP, TRUE);
+    r4_mtb_sun_mark(false);
+    r4_sun_disarm();
+    r4_vis_add(R4V_SUN, vis_start, 1);
+    r4_vis_split_end(R4V_SUN_INS, R4V_SUN_STATIC);
 
     // Finalize & Cleanup
     fuckingsun->X.D.combine = cull_xform; //*((Fmatrix*)&m_LightViewProj);
 
+    // Written by Ivan Danko, 2026-12-08: ruler 2-0 - the CPU time of this cascade's drawing below
+    // Створено (Ivan Danko, 2026-12-08): замір 2-0 - час CPU малювання цього каскаду нижче
+    const u64 draw_start = r4_vis_now();
     // Render shadow-map
     //. !!! We should clip based on shrinked frustum (again)
     {
         bool bNormal = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
         bool bSpecial =
             mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-4 ( plan step 3c ) - this sun shadow
+        // view's map: drawn, with the transparent shadow pass, that pass only for the strict-sorted
+        // list ( r4_ps_smap_view, ParticleEffect.cpp; "cpu_frame_stats 1" only )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-4 ( крок 3в плану ) - карта цього виду
+        // тіні сонця: намальована, з прозорим проходом тіні, цей прохід лише для строго
+        // відсортованого списку ( r4_ps_smap_view, ParticleEffect.cpp; лише "cpu_frame_stats 1" )
+        if (ps_cpu_frame_stats)
+            r4_ps_smap_view(false, bNormal || bSpecial, bSpecial,
+                            bSpecial && !(mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size()));
         if (bNormal || bSpecial) {
             Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
             RCache.set_xform_world(Fidentity);
@@ -1359,7 +1639,20 @@ void CRender::render_sun_cascade(u32 cascade_ind) {
                     Details->Render();
             } else if (psDeviceFlags2.test(rsGrassShadow) &&
                        cascade_ind <= ps_ssfx_grass_shadows.x) {
-                Details->fade_distance = dm_fade * dm_fade * ps_ssfx_grass_shadows.y;
+                // Edited by Ivan Danko, 2026-12-07: the grass shadow reach is counted from 151.5 m ( 2 * 76 - 0.5, the fade
+                // distance of the 152 m grass cache that ssfx_grass_shadows.y was made for ), not from dm_fade. Since the
+                // cache holds 252 m ( dm_size 126, DetailManager.h ), dm_fade is 251.5 m, and the same .y drew grass into
+                // the sun's shadow out to 149 m instead of 91 m. The blades shrink to nothing at the distance
+                // sqrt( 151.5^2 * .y + 200 ) ( hw_Render_dump, grass_gpu_shadow_k ): .y 0 = 14 m, 0.01 = 21 m, 0.35 = 91 m,
+                // 1 = 152 m. Both grass ways take this value.
+                // Змінено (Ivan Danko, 2026-12-07): дальність тіней трави рахується від 151,5 м ( 2 * 76 - 0,5, відстань
+                // згасання кешу трави на 152 м, під який зроблено ssfx_grass_shadows.y ), а не від dm_fade. Відколи кеш
+                // тримає 252 м ( dm_size 126, DetailManager.h ), dm_fade дорівнює 251,5 м, і те саме .y малювало траву в
+                // тінь сонця до 149 м замість 91 м. Травинки зменшуються до нуля на відстані sqrt( 151,5^2 * .y + 200 )
+                // ( hw_Render_dump, grass_gpu_shadow_k ): .y 0 = 14 м, 0,01 = 21 м, 0,35 = 91 м, 1 = 152 м. Обидва шляхи
+                // трави беруть це значення.
+                constexpr float grass_shadow_fade = 2.f * 76.f - 0.5f;
+                Details->fade_distance = grass_shadow_fade * grass_shadow_fade * ps_ssfx_grass_shadows.y;
                 Details->Render();
             }
             fuckingsun->X.D.transluent = FALSE;
@@ -1371,6 +1664,9 @@ void CRender::render_sun_cascade(u32 cascade_ind) {
             }
         }
     }
+    // Written by Ivan Danko, 2026-12-08: ruler 2-0 - this cascade's drawing ends here
+    // Створено (Ivan Danko, 2026-12-08): замір 2-0 - тут закінчується малювання цього каскаду
+    r4_vis_add(R4V_SUN_DRAW, draw_start, 1);
 
     // End SMAP-render
     {
@@ -1378,14 +1674,38 @@ void CRender::render_sun_cascade(u32 cascade_ind) {
         r_pmask(true, false);
     }
 
+    // Written by Ivan Danko, 2026-12-08: a measurement - the objects of this cascade's shadow map end here; the mark
+    // after the min/max block below then holds the accumulator setup + the min/max shadow map alone
+    // Створено (Ivan Danko, 2026-12-08): замір - тут закінчуються об'єкти карти тіней цього каскаду; позначка після
+    // блоку min/max нижче тоді містить лише накопичувач + карту тіней min/max
+    static const char* const sun_smap_label[3] = {"sun cascade 0, shadow map", "sun cascade 1, shadow map",
+                                                  "sun cascade 2, shadow map"};
+    r4_gpu_sub_mark(cascade_ind < 3 ? sun_smap_label[cascade_ind] : "sun cascade 3+, shadow map");
     // Accumulate
     Target->phase_accumulator();
 
-    if (Target->use_minmax_sm_this_frame()) {
+    // Edited by Ivan Danko, 2026-12-08: the min/max shadow map is built only in the cascades whose passes read it -
+    // the near one ( SE_SUN_NEAR_MINMAX ) and the far one ( the sun shafts, accum_direct_volumetric ). The light of a
+    // middle cascade ( SE_SUN_MIDDLE, its shader has no USE_MINMAX_SM ) never reads it, and the far cascade builds
+    // the map again before its own readers ( KB gpu_frame.md, "Design D" ). No render state leaks into the middle
+    // light: its set_Element applies its own state block ( DX11 set_States always applies it ), and
+    // phase_accumulator() sets the render target again.
+    // Змінено (Ivan Danko, 2026-12-08): карта тіней min/max будується лише в каскадах, проходи яких її читають, -
+    // ближньому ( SE_SUN_NEAR_MINMAX ) і дальньому ( промені сонця, accum_direct_volumetric ). Світло середнього
+    // каскаду ( SE_SUN_MIDDLE, його шейдер без USE_MINMAX_SM ) її не читає, а дальній каскад будує карту знову до
+    // своїх читачів ( KB gpu_frame.md, "Design D" ). Стани рендера не переходять у світло середнього каскаду: його
+    // set_Element застосовує власний блок станів ( у DX11 set_States застосовує його завжди ), а
+    // phase_accumulator() знову ставить ціль рендера.
+    if (Target->use_minmax_sm_this_frame() && (cascade_ind == 0 || cascade_ind == m_sun_cascades.size() - 1)) {
         PIX_EVENT(SE_SUN_NEAR_MINMAX_GENERATE);
         Target->create_minmax_SM();
     }
 
+    // Written by Ivan Danko, 2026-12-08: a measurement - the accumulator + min/max shadow map of this cascade end here
+    // Створено (Ivan Danko, 2026-12-08): замір - тут закінчуються накопичувач + карта тіней min/max цього каскаду
+    static const char* const sun_minmax_label[3] = {"sun cascade 0, minmax SM", "sun cascade 1, minmax SM",
+                                                    "sun cascade 2, minmax SM"};
+    r4_gpu_sub_mark(cascade_ind < 3 ? sun_minmax_label[cascade_ind] : "sun cascade 3+, minmax SM");
     PIX_EVENT(SE_SUN_NEAR);
 
     if (cascade_ind == 0)
@@ -1400,6 +1720,11 @@ void CRender::render_sun_cascade(u32 cascade_ind) {
         Target->accum_direct_cascade(SE_SUN_FAR, m_sun_cascades[cascade_ind].xform,
                                      m_sun_cascades[cascade_ind - 1].xform,
                                      m_sun_cascades[cascade_ind].bias);
+    // Written by Ivan Danko, 2026-12-08: a measurement - this cascade's sun light pass ends here
+    // Створено (Ivan Danko, 2026-12-08): замір - тут закінчується прохід світла сонця цього каскаду
+    static const char* const sun_light_label[3] = {"sun cascade 0, light", "sun cascade 1, light",
+                                                   "sun cascade 2, light"};
+    r4_gpu_sub_mark(cascade_ind < 3 ? sun_light_label[cascade_ind] : "sun cascade 3+, light");
 
     // Restore XForms
     RCache.set_xform_world(Fidentity);

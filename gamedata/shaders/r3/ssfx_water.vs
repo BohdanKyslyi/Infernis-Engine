@@ -86,5 +86,15 @@ vf main (v_vert v)
 	o.tctexgen = mul( m_texgen, P);
 	float3 Pe = mul(m_V,  P);
 	o.tctexgen.z = Pe.z;
+	// Edited by Ivan Danko, 2026-12-03: the screen UV ( tctexgen ) gets the same FSR sub-pixel shift as
+	// o.hpos above. Every screen read of the water ( the scene, its depth, the shadows, the reflections:
+	// PosTc = tctexgen.xy / tctexgen.z in ssfx_water.ps ) then hits the pixel that is drawn; unshifted,
+	// with FSR the shader read a neighbour pixel in some frames and shallow water flickered.
+	// Without FSR ssfx_jitter is zero: no change.
+	// Змінено (Ivan Danko, 2026-12-03): екранні UV ( tctexgen ) отримують той самий субпіксельний зсув FSR,
+	// що й o.hpos вище. Кожне читання екрана водою ( сцена, її глибина, тіні, відображення: PosTc
+	// у ssfx_water.ps ) тоді влучає в піксель, який малюється; без зсуву з FSR шейдер у деяких кадрах
+	// читав сусідній піксель, і мілка вода мерехтіла. Без FSR ssfx_jitter дорівнює нулю: без змін.
+	o.tctexgen.xy += float2(0.5f, -0.5f) * ssfx_jitter.xy * o.tctexgen.z;
 	return o;
 }

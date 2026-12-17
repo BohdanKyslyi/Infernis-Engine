@@ -20,6 +20,12 @@
 #endif // INGAME_EDITOR
 
 ENGINE_API IGame_Persistent* g_pGamePersistent = nullptr;
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the particle
+// worker's entries ( IGame_Persistent.h ); the DX11 render sets them.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - входи потоку
+// частинок ( IGame_Persistent.h ); їх задає рендер DX11.
+ENGINE_API ps_worker_fn* g_ps_worker_post = nullptr;
+ENGINE_API ps_worker_fn* g_ps_worker_join = nullptr;
 
 IGame_Persistent::IGame_Persistent() {
     RDEVICE.seqAppStart.Add(this);
@@ -197,8 +203,32 @@ void IGame_Persistent::OnFrame() {
 #endif
 }
 
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the donor's
+// UpdateParticles, only its part that moves the new particles into ps_active ( donor IGame_Persistent.cpp ); the
+// particles to play and to delete stay in OnFrame ( his decision 2026-12-05 ). The main thread, while the
+// particle worker does not run; under the lock ( IGame_Persistent.h ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - UpdateParticles
+// донора, лише його частина, що переносить нові частинки в ps_active ( IGame_Persistent.cpp донора ); частинки
+// для запуску й видалення лишаються в OnFrame ( його рішення 2026-12-05 ). Головний потік, коли потік частинок не
+// працює; під замком ( IGame_Persistent.h ).
+void IGame_Persistent::UpdateParticles() {
+    std::lock_guard<std::mutex> guard(ps_active_deffer_lock);
+    for (CPS_Instance* psi : ps_active_deffer)
+        ps_active.insert(psi);
+    ps_active_deffer.clear();
+}
+
 void IGame_Persistent::destroy_particles(const bool& all_particles) {
 #ifndef _EDITOR
+    // Edited by Ivan Danko, 2026-12-05: FPS plan step 4e - first the particle worker is done and the new
+    // particles are in ps_active ( IGame_Persistent.h ): every particle is deleted below, and none while the
+    // worker updates it.
+    // Змінено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - спочатку потік частинок закінчує, а нові частинки
+    // переходять у ps_active ( IGame_Persistent.h ): нижче видаляється кожна частинка, і жодна - поки потік її
+    // оновлює.
+    if (g_ps_worker_join)
+        g_ps_worker_join();
+    UpdateParticles();
     ps_needtoplay.clear();
 
     while (ps_destroy.size()) {

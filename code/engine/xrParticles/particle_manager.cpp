@@ -5,6 +5,11 @@
 #include "particle_effect.h"
 #include "particle_actions_collection.h"
 #include <algorithm> 
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+// donor's xrSpinWait for the ActionIter waits below.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+// xrSpinWait донора для очікувань ActionIter нижче.
+#include "../xrCore/xrSpinWait.h"
 
 using namespace PAPI;
 
@@ -15,75 +20,103 @@ PARTICLES_API IParticleManager* PAPI::ParticleManager() { return &PM; }
 CParticleManager::CParticleManager() = default;
 
 CParticleManager::~CParticleManager() {
-    for (auto* effect : effect_vec) {
-        xr_delete(effect);
-    }
-    effect_vec.clear();
-
-    for (auto* alist : m_alist_vec) {
-        xr_delete(alist);
-    }
-    m_alist_vec.clear();
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // maps hold the effects and action lists ( particle_manager.h ): clearing them deletes every one, the
+    // effects first, as before.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // таблиці тримають ефекти й списки дій ( particle_manager.h ): їх очищення видаляє кожен, спершу
+    // ефекти, як раніше.
+    m_effect_map.clear();
+    m_alist_map.clear();
 }
 
-ParticleEffect* CParticleManager::GetEffectPtr(int effect_id) {
-    R_ASSERT(effect_id >= 0 && effect_id < static_cast<int>(effect_vec.size()));
-    return effect_vec[effect_id];
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the donor's
+// CParticleManager functions ( its particle_manager.cpp ): a reader takes the map's lock shared and gets
+// an intrusive_ptr ( empty when the id is unknown ); create and destroy take it alone; the ids only grow;
+// an action list is created and destroyed only when no PlayEffect / StopEffect walk runs ( ActionIter ),
+// a destroyed one is deleted outside the lock.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - функції
+// CParticleManager донора: читач бере замок таблиці спільно й отримує intrusive_ptr ( порожній, коли
+// номера немає ); створення й видалення беруть його самі; номери лише зростають; список дій
+// створюється й видаляється лише тоді, коли не йде жоден обхід PlayEffect / StopEffect ( ActionIter ),
+// видалений список знищується поза замком.
+CParticleManager::SharedParticleEffect CParticleManager::GetEffectPtr(int effect_id) {
+    std::shared_lock<std::shared_mutex> guard(m_effect_guard);
+    auto effectIter = m_effect_map.find(effect_id);
+    if (effectIter != m_effect_map.end())
+        return effectIter->second;
+
+    return SharedParticleEffect();
 }
 
-ParticleActions* CParticleManager::GetActionListPtr(int a_list_num) {
-    R_ASSERT(a_list_num >= 0 && a_list_num < static_cast<int>(m_alist_vec.size()));
-    return m_alist_vec[a_list_num];
+CParticleManager::SharedParticleActions CParticleManager::GetActionListPtr(int a_list_num) {
+    std::shared_lock<std::shared_mutex> guard(m_action_guard);
+    auto actionIter = m_alist_map.find(a_list_num);
+    if (actionIter != m_alist_map.end())
+        return actionIter->second;
+
+    return SharedParticleActions();
 }
 
 // create
 int CParticleManager::CreateEffect(u32 max_particles) {
-    auto it = std::find(effect_vec.begin(), effect_vec.end(), nullptr);
-    int eff_id = -1;
+    std::unique_lock<std::shared_mutex> guard(m_effect_guard);
+    int effectId = m_effect_counter++;
 
-    if (it != effect_vec.end()) {
-        eff_id = static_cast<int>(std::distance(effect_vec.begin(), it));
-    } else {
-        eff_id = static_cast<int>(effect_vec.size());
-        effect_vec.push_back(nullptr);
-    }
+    auto EffectResultPair = m_effect_map.emplace(effectId, xr_new<ParticleEffect>(max_particles));
+    R_ASSERT2(EffectResultPair.second, "Can't create particle effect with global counter");
 
-    effect_vec[eff_id] = xr_new<ParticleEffect>(max_particles);
-    return eff_id;
+    return effectId;
 }
 
 void CParticleManager::DestroyEffect(int effect_id) {
-    R_ASSERT(effect_id >= 0 && effect_id < static_cast<int>(effect_vec.size()));
-    xr_delete(effect_vec[effect_id]); 
+    std::unique_lock<std::shared_mutex> guard(m_effect_guard);
+    m_effect_map.erase(effect_id);
 }
 
 int CParticleManager::CreateActionList() {
-    auto it = std::find(m_alist_vec.begin(), m_alist_vec.end(), nullptr);
-    int list_id = -1;
+    int actionId = m_action_counter++;
 
-    if (it != m_alist_vec.end()) {
-        list_id = static_cast<int>(std::distance(m_alist_vec.begin(), it));
-    } else {
-        list_id = static_cast<int>(m_alist_vec.size());
-        m_alist_vec.push_back(nullptr);
-    }
+    xrSpinWait w;
+    while (ActionIter.load(std::memory_order_acquire) != 0)
+        w();
 
-    m_alist_vec[list_id] = xr_new<ParticleActions>();
-    return list_id;
+    std::unique_lock<std::shared_mutex> guard(m_action_guard);
+    auto ActionResultPair = m_alist_map.emplace(actionId, xr_new<ParticleActions>());
+    R_ASSERT2(ActionResultPair.second, "Can't create particle action with global counter");
+
+    return actionId;
 }
 
 void CParticleManager::DestroyActionList(int alist_id) {
-    R_ASSERT(alist_id >= 0 && alist_id < static_cast<int>(m_alist_vec.size()));
-    xr_delete(m_alist_vec[alist_id]);
+    SharedParticleActions to_delete;
+    {
+        std::unique_lock<std::shared_mutex> guard(m_action_guard);
+        auto it = m_alist_map.find(alist_id);
+        if (it != m_alist_map.end()) {
+            to_delete = it->second; // Keep a ref so it doesn't die yet
+            m_alist_map.erase(it);
+        }
+    }
+
+    xrSpinWait w;
+    while (ActionIter.load(std::memory_order_acquire) != 0)
+        w();
 }
 
 // control
 void CParticleManager::PlayEffect(int effect_id, int alist_id) {
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // list is held by its intrusive_ptr, ActionIter counts this walk ( no flag lock: the update on another
+    // core and this call may meet on one list, as in the donor ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // список тримає його intrusive_ptr, ActionIter рахує цей обхід ( без замка-прапорця: оновлення на
+    // іншому ядрі й цей виклик можуть зустрітися на одному списку, як у донора ).
+    SharedParticleActions pa = GetActionListPtr(alist_id);
     VERIFY(pa);
     if (!pa) return; 
 
-    pa->lock();
+    ActionIter.fetch_add(1, std::memory_order_relaxed);
     
     for (auto* action : *pa) {
         VERIFY(action);
@@ -107,15 +140,19 @@ void CParticleManager::PlayEffect(int effect_id, int alist_id) {
             break;
         }
     }
-    pa->unlock();
+    ActionIter.fetch_sub(1, std::memory_order_release);
 }
 
 void CParticleManager::StopEffect(int effect_id, int alist_id, BOOL deffered) {
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - as
+    // PlayEffect above; the stop that empties the effect takes the donor's mParticleRemoveCS.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - як
+    // PlayEffect вище; зупинка, що спорожняє ефект, бере mParticleRemoveCS донора.
+    SharedParticleActions pa = GetActionListPtr(alist_id);
     VERIFY(pa);
     if (!pa) return;
 
-    pa->lock();
+    ActionIter.fetch_add(1, std::memory_order_relaxed);
 
     for (auto* action : *pa) {
         // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - as in PlayEffect (Monolith).
@@ -126,22 +163,29 @@ void CParticleManager::StopEffect(int effect_id, int alist_id, BOOL deffered) {
             static_cast<PASource*>(action)->m_Flags.set(PASource::flSilent, TRUE);
         }
     }
+    ActionIter.fetch_sub(1, std::memory_order_release);
     
     if (!deffered) {
-        ParticleEffect* pe = GetEffectPtr(effect_id);
-        pe->p_count = 0;
+        SharedParticleEffect pe = GetEffectPtr(effect_id);
+        if (pe) {
+            std::lock_guard<std::recursive_mutex> cs(ParticleEffect::mParticleRemoveCS);
+            pe->p_count = 0;
+        }
     }
-    pa->unlock();
 }
 
 // update&render
 void CParticleManager::Update(int effect_id, int alist_id, float dt) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // effect and its list are held by their intrusive_ptr while the actions run ( no flag lock ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // ефект і його список тримають їхні intrusive_ptr, поки виконуються дії ( без замка-прапорця ).
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    SharedParticleActions pa = GetActionListPtr(alist_id);
 
     VERIFY(pa && pe);
-
-    pa->lock();
+    if (!pe || !pa)
+        return;
 
     float kill_old_time = 1.0f;
     for (auto* action : *pa) {
@@ -150,20 +194,20 @@ void CParticleManager::Update(int effect_id, int alist_id, float dt) {
         // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - як у PlayEffect (Monolith).
         if (!action && AnomalyMode())
             continue;
-        action->Execute(pe, dt, kill_old_time);
+        action->Execute(&*pe, dt, kill_old_time);
     }
-    
-    pa->unlock();
 }
 
 void CParticleManager::Render(int effect_id) { }
 
 void CParticleManager::Transform(int alist_id, const Fmatrix& full, const Fvector& vel) {
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // list is held by its intrusive_ptr ( no flag lock ), as in the donor.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // список тримає його intrusive_ptr ( без замка-прапорця ), як у донора.
+    SharedParticleActions pa = GetActionListPtr(alist_id);
     VERIFY(pa);
     if (!pa) return;
-
-    pa->lock();
 
     Fmatrix mT;
     mT.translate(full.c);
@@ -183,32 +227,50 @@ void CParticleManager::Transform(int alist_id, const Fmatrix& full, const Fvecto
             source->parent_vel = pVector(vel.x, vel.y, vel.z) * source->parent_motion;
         }
     }
-    pa->unlock();
 }
 
 // effect
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - as in the
+// donor, every effect function holds the effect by its intrusive_ptr and does nothing for an unknown id
+// ( GetParticles gives no particles then ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - як у
+// донора, кожна функція ефекту тримає ефект його intrusive_ptr і нічого не робить для невідомого номера
+// ( GetParticles тоді не дає частинок ).
 void CParticleManager::RemoveParticle(int effect_id, u32 p_id) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    if (!pe)
+        return;
     pe->Remove(p_id);
 }
 void CParticleManager::SetMaxParticles(int effect_id, u32 max_particles) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    if (!pe)
+        return;
     pe->Resize(max_particles);
 }
 void CParticleManager::SetCallback(int effect_id, OnBirthParticleCB b, OnDeadParticleCB d, void* owner, u32 param) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    if (!pe)
+        return;
     pe->b_cb = b;
     pe->d_cb = d;
     pe->owner = owner;
     pe->param = param;
 }
 void CParticleManager::GetParticles(int effect_id, Particle*& particles, u32& cnt) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    if (!pe) {
+        particles = nullptr;
+        cnt = 0;
+        return;
+    }
     particles = pe->particles;
     cnt = pe->p_count;
 }
 u32 CParticleManager::GetParticlesCount(int effect_id) {
-    ParticleEffect* pe = GetEffectPtr(effect_id);
+    SharedParticleEffect pe = GetEffectPtr(effect_id);
+    if (!pe)
+        return 0;
     return pe->p_count;
 }
 
@@ -255,12 +317,23 @@ ParticleAction* CParticleManager::CreateAction(PActionEnum type) {
 }
 
 u32 CParticleManager::LoadActions(int alist_id, IReader& R) {
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // list is held by its intrusive_ptr; an unknown id loads nothing, as in the donor.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // список тримає його intrusive_ptr; для невідомого номера нічого не завантажується, як у донора.
+    SharedParticleActions pa = GetActionListPtr(alist_id);
     VERIFY(pa);
+    if (!pa)
+        return 0;
     pa->clear();
     
     if (R.length()) {
         u32 cnt = R.r_u32();
+        // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - as
+        // in the donor, room for all actions of the list at once ( ParticleActions::reserve ).
+        // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - як
+        // у донора, місце для всіх дій списку одразу ( ParticleActions::reserve ).
+        pa->reserve(cnt);
         for (u32 k = 0; k < cnt; k++) {
             // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - as in Anomaly (Monolith LoadActions), the type
             // u32(-1) marks an empty entry (SaveActions below) and is skipped; only with DX11 (AnomalyMode).
@@ -280,10 +353,16 @@ u32 CParticleManager::LoadActions(int alist_id, IReader& R) {
 }
 
 void CParticleManager::SaveActions(int alist_id, IWriter& W) {
-    ParticleActions* pa = GetActionListPtr(alist_id);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+    // list is held by its intrusive_ptr ( no flag lock ); an unknown id writes nothing, as in the donor.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+    // список тримає його intrusive_ptr ( без замка-прапорця ); для невідомого номера нічого не
+    // записується, як у донора.
+    SharedParticleActions pa = GetActionListPtr(alist_id);
     VERIFY(pa);
+    if (!pa)
+        return;
     
-    pa->lock();
     W.w_u32(static_cast<u32>(pa->size()));
     
     for (auto* action : *pa) {
@@ -302,6 +381,4 @@ void CParticleManager::SaveActions(int alist_id, IWriter& W) {
         }
         action->Save(W);
     }
-    
-    pa->unlock();
 }

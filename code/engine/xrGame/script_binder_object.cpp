@@ -10,7 +10,15 @@
 #include "script_binder_object.h"
 #include "script_game_object.h"
 
-CScriptBinderObject::CScriptBinderObject(CScriptGameObject* object) { m_object = object; }
+// Edited by Ivan Danko, 2026-12-11: the death-freeze fix - the net_Relcase check starts unknown ( u32(-1) ); the
+// first destroy frame makes it
+// Змінено (Ivan Danko, 2026-12-11): виправлення фризу смерті - перевірка net_Relcase спершу невідома ( u32(-1) );
+// перший кадр знищення її робить
+CScriptBinderObject::CScriptBinderObject(CScriptGameObject* object) {
+    m_object = object;
+    m_relcase_frame = u32(-1);
+    m_relcase_lua = true;
+}
 
 CScriptBinderObject::~CScriptBinderObject() {
 #ifdef DEBUG
@@ -40,3 +48,7 @@ void CScriptBinderObject::load(IReader* input_packet) {}
 bool CScriptBinderObject::net_SaveRelevant() { return (false); }
 
 void CScriptBinderObject::net_Relcase(CScriptGameObject* object) {}
+
+// Written by Ivan Danko, 2026-12-11: the death-freeze fix - the C++ object has no net_Relcase in Lua
+// Створено (Ivan Danko, 2026-12-11): виправлення фризу смерті - об'єкт C++ не має net_Relcase у Lua
+bool CScriptBinderObject::net_Relcase_in_lua() { return (false); }

@@ -2162,6 +2162,15 @@ void CCC_RegisterCommands() {
     // Physics
     CMD1(CCC_PHFps, "ph_frequency");
     CMD1(CCC_PHIterations, "ph_iterations");
+    // Written by Ivan Danko, 2026-12-12: step 1.5 (b) - "ph_mt_islands 1": the active islands of each physics step
+    // run on the task system ( xrPhysics\PHWorld.cpp ); 0 ( default ) = the old loop on the main thread
+    // Створено (Ivan Danko, 2026-12-12): крок 1.5 (b) - "ph_mt_islands 1": активні острови кожного кроку фізики
+    // обчислюються на системі задач ( xrPhysics\PHWorld.cpp ); 0 ( типово ) = старий цикл в основному потоці
+    // Edited by Ivan Danko, 2026-12-12: the default is 1 now ( xrPhysics\console_vars.cpp; the A / B runs 86-89 );
+    // "0 ( default )" above is the first version's text
+    // Змінено (Ivan Danko, 2026-12-12): типово тепер 1 ( xrPhysics\console_vars.cpp; A / B прогони 86-89 );
+    // "0 ( типово )" вище - текст першої версії
+    CMD4(CCC_Integer, "ph_mt_islands", &ph_console::ph_mt_islands, 0, 1);
 
 #ifdef DEBUG_CAPS
     CMD1(CCC_PHGravity, "ph_gravity");
@@ -2456,6 +2465,28 @@ void CCC_RegisterCommands() {
     // Monolith; на сторінці "Частинки" вікна "Налаштування рушія".
     extern float g_step_particle_distance;
     CMD4(CCC_Float, "step_particle_distance", &g_step_particle_distance, 10.0f, 100.0f);
+
+    // Written by Ivan Danko, 2026-12-09: plan "3+" step 1 - the spawn spread ( Level.cpp ): the ms one frame's events may take before a
+    // spawn without a parent waits for the next frame; 0 = all in one frame, as before. Console only.
+    // Написано (Ivan Danko, 2026-12-09): план "3+" крок 1 - розподіл появи ( Level.cpp ): скільки мс можуть забрати події одного кадру,
+    // перш ніж поява без батька чекатиме наступного кадру; 0 = усе в одному кадрі, як раніше. Лише консоль.
+    extern float g_spawn_spread_ms;
+    CMD4(CCC_Float, "g_spawn_spread_ms", &g_spawn_spread_ms, 0.f, 50.f);
+
+    // Written by Ivan Danko, 2026-12-09: ruler N-1 "the spawn script split" ( script_binder.cpp ): 1 = each script binder's net_spawn of 2 ms
+    // or more prints its 8 slowest Lua functions ( the hook slows it ); 0 = off. Console only.
+    // Написано (Ivan Danko, 2026-12-09): замір N-1 "склад скрипту появи" ( script_binder.cpp ): 1 = кожен net_spawn скриптового біндера від
+    // 2 мс друкує свої 8 найповільніших функцій Lua ( гачок його сповільнює ); 0 = вимкнено. Лише консоль.
+    extern int g_spawn_lua_ruler;
+    CMD4(CCC_Integer, "g_spawn_lua_ruler", &g_spawn_lua_ruler, 0, 1);
+    // Written by Ivan Danko, 2026-12-11: the death-freeze fix ( script_binder.cpp ): 1 = a scripted object skips the
+    // Lua net_Relcase call when its Lua class has no net_Relcase of its own; 0 = the old way ( the call every time,
+    // for the A / B ).
+    // Створено (Ivan Danko, 2026-12-11): виправлення фризу смерті ( script_binder.cpp ): 1 = об'єкт зі скриптом
+    // пропускає виклик net_Relcase у Lua, коли його клас Lua не має власного net_Relcase; 0 = старий шлях ( виклик
+    // щоразу, для A / B ).
+    extern int g_relcase_lua_skip;
+    CMD4(CCC_Integer, "g_relcase_lua_skip", &g_relcase_lua_skip, 0, 1);
 
     CMD4(CCC_Float, "ai_aim_predict_time", &g_aim_predict_time, 0.f, 10.f);
 

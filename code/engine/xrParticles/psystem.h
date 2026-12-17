@@ -67,8 +67,8 @@ struct Rotation {
     float x;
 };
 
-// Р’РёСЂС–РІРЅСЋРІР°РЅРЅСЏ РїРѕ 64 Р±Р°Р№С‚Рё (1 Cache Line) РєСЂРёС‚РёС‡РЅРµ РґР»СЏ С€РІРёРґРєРѕРґС–С— SIMD.
-// РџРѕСЂСЏРґРѕРє С‚Р° СЂРѕР·РјС–СЂ Р·РјС–РЅРЅРёС… РќР• Р—РњР†РќР®Р’РђРўР!
+// Вирівнювання по 64 байти (1 Cache Line) критичне для швидкодії SIMD.
+// Порядок та розмір змінних НЕ ЗМІНЮВАТИ!
 struct Particle {
     enum {
         ANIMATE_CCW = (1 << 0),
@@ -187,12 +187,12 @@ PARTICLES_API IParticleManager* ParticleManager();
 // colour fade (a float colour kept next to the particles; Particle stays 64 bytes). The update
 // coefficient is the DX11 console value particle_update_mod (Monolith ps_particle_update_coeff):
 // the turbulence strength follows it; without a pointer it is 1.0, as it was.
-// РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-17): РєСЂРѕРє 2 РїР»Р°РЅСѓ FPS - РїРѕРІРµРґС–РЅРєР° С‡Р°СЃС‚РёРЅРѕРє СЏРє РІ Anomaly (Monolith).
-// Р¦С– С„СѓРЅРєС†С–С— РІРёРєР»РёРєР°С” Р»РёС€Рµ СЂРµРЅРґРµСЂ DX11 (РїС–Рґ С‡Р°СЃ СЃС‚Р°СЂС‚Сѓ); С–РЅС€С– СЂРµРЅРґРµСЂРё С—С… РЅРµ РІРёРєР»РёРєР°СЋС‚СЊ С– РїСЂР°С†СЋСЋС‚СЊ,
-// СЏРє СЂР°РЅС–С€Рµ. РЈРІС–РјРєРЅРµРЅРѕ: СЂРѕР·РєРёРґ (NRand) С– С‚Р°Р±Р»РёС†СЏ Р·Р°РІРёС…СЂРµРЅСЊ СЏРє Сѓ Monolith С‚Р° РїР»Р°РІРЅРµ Р·РіР°СЃР°РЅРЅСЏ РєРѕР»СЊРѕСЂСѓ
-// (РєРѕР»С–СЂ Сѓ float Р·Р±РµСЂС–РіР°С”С‚СЊСЃСЏ РїРѕСЂСѓС‡ С–Р· С‡Р°СЃС‚РёРЅРєР°РјРё; Particle Р»РёС€Р°С”С‚СЊСЃСЏ 64 Р±Р°Р№С‚Рё). РљРѕРµС„С–С†С–С”РЅС‚
-// РѕРЅРѕРІР»РµРЅРЅСЏ - РєРѕРЅСЃРѕР»СЊРЅРµ Р·РЅР°С‡РµРЅРЅСЏ DX11 particle_update_mod (Сѓ Monolith ps_particle_update_coeff):
-// СЃРёР»Р° Р·Р°РІРёС…СЂРµРЅСЊ С–РґРµ Р·Р° РЅРёРј; Р±РµР· РІРєР°Р·С–РІРЅРёРєР° РІС–РЅ 1.0, СЏРє СЂР°РЅС–С€Рµ.
+// Створено (Ivan Danko, 2026-11-17): крок 2 плану FPS - поведінка частинок як в Anomaly (Monolith).
+// Ці функції викликає лише рендер DX11 (під час старту); інші рендери їх не викликають і працюють,
+// як раніше. Увімкнено: розкид (NRand) і таблиця завихрень як у Monolith та плавне згасання кольору
+// (колір у float зберігається поруч із частинками; Particle лишається 64 байти). Коефіцієнт
+// оновлення - консольне значення DX11 particle_update_mod (у Monolith ps_particle_update_coeff):
+// сила завихрень іде за ним; без вказівника він 1.0, як раніше.
 PARTICLES_API void SetAnomalyMode(bool on);
 PARTICLES_API bool AnomalyMode();
 PARTICLES_API void SetUpdateCoeff(const float* coeff);

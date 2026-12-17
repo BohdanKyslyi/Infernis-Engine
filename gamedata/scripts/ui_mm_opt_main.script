@@ -34,11 +34,11 @@ function options_dialog:InitControls()
 	-- The page's own script comes from the game's archives and builds only its stock rows, so this row
 	-- is built here; on DX11 only, like the actor's shadow: the other renderers do not apply the
 	-- saturation ( combine_2_naa.ps / combine_2_aa.ps apply it on DX11 only ).
-	-- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-25): РєСЂРѕРє 1 (Р°) РїР»Р°РЅСѓ - РїРѕРІР·СѓРЅРѕРє В«РќР°СЃРёС‡РµРЅС–СЃС‚СЊВ» ( r__saturation )
-	-- РїС–Рґ СЂСЏРґРєРѕРј В«РЇСЃРєСЂР°РІС–СЃС‚СЊВ» СЃС‚РѕСЂС–РЅРєРё РІС–РґРµРѕ, РґРµ СЃС‚РѕСЏРІ СЂСЏРґРѕРє В«РџРѕРІРЅРёР№ РµРєСЂР°РЅВ» ( ui_mm_opt.xml ).
-	-- Р’Р»Р°СЃРЅРёР№ СЃРєСЂРёРїС‚ СЃС‚РѕСЂС–РЅРєРё Р±РµСЂРµС‚СЊСЃСЏ Р· Р°СЂС…С–РІС–РІ РіСЂРё С– Р±СѓРґСѓС” Р»РёС€Рµ СЃРІРѕС— СЃС‚Р°РЅРґР°СЂС‚РЅС– СЂСЏРґРєРё, С‚РѕРјСѓ С†РµР№
-	-- СЂСЏРґРѕРє Р±СѓРґСѓС”С‚СЊСЃСЏ С‚СѓС‚; Р»РёС€Рµ РЅР° DX11, СЏРє С‚С–РЅСЊ РіСЂР°РІС†СЏ: С–РЅС€С– СЂРµРЅРґРµСЂРё РЅР°СЃРёС‡РµРЅС–СЃС‚СЊ РЅРµ Р·Р°СЃС‚РѕСЃРѕРІСѓСЋС‚СЊ
-	-- ( combine_2_naa.ps / combine_2_aa.ps Р·Р°СЃС‚РѕСЃРѕРІСѓСЋС‚СЊ С—С— Р»РёС€Рµ РЅР° DX11 ).
+	-- Створено (Ivan Danko, 2026-11-25): крок 1 (а) плану - повзунок «Насиченість» ( r__saturation )
+	-- під рядком «Яскравість» сторінки відео, де стояв рядок «Повний екран» ( ui_mm_opt.xml ).
+	-- Власний скрипт сторінки береться з архівів гри і будує лише свої стандартні рядки, тому цей
+	-- рядок будується тут; лише на DX11, як тінь гравця: інші рендери насиченість не застосовують
+	-- ( combine_2_naa.ps / combine_2_aa.ps застосовують її лише на DX11 ).
 	if get_console():get_token("renderer") == "renderer_r4" then
 		xml:InitStatic				("tab_video:cap_saturation", self.dlg_video)
 		xml:InitTrackBar			("tab_video:track_saturation", self.dlg_video)
@@ -119,9 +119,9 @@ function options_dialog:InitControls()
 	-- Written by Ivan Danko, 2026-11-18: item 9 stage F - the "Engine settings" button. It stands on
 	-- the video page above the SSS check box, opens the "Engine settings" window ( ui_cpu_menu.script )
 	-- and is never grey: the engine settings work with and without SSS.
-	-- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - РєРЅРѕРїРєР° "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ". Р’РѕРЅР° СЃС‚РѕС—С‚СЊ РЅР°
-	-- СЃС‚РѕСЂС–РЅС†С– РІС–РґРµРѕ РЅР°Рґ РїСЂР°РїРѕСЂС†РµРј SSS, РІС–РґРєСЂРёРІР°С” РІС–РєРЅРѕ "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ" ( ui_cpu_menu.script ) С–
-	-- РЅС–РєРѕР»Рё РЅРµ СЃС–СЂР°: РЅР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ РїСЂР°С†СЋСЋС‚СЊ С– Р· SSS, С– Р±РµР· РЅСЊРѕРіРѕ.
+	-- Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - кнопка "Налаштування рушія". Вона стоїть на
+	-- сторінці відео над прапорцем SSS, відкриває вікно "Налаштування рушія" ( ui_cpu_menu.script ) і
+	-- ніколи не сіра: налаштування рушія працюють і з SSS, і без нього.
 	local btn_cpu				= xml:Init3tButton("tab_video:btn_cpu", self.dlg_video)
 	self:Register				(btn_cpu, "btn_cpu")
 
@@ -129,10 +129,10 @@ function options_dialog:InitControls()
 	-- settings", where the button of the "Wind Leaves Settings" window of Weather_ATMOS stood, opens
 	-- the "Mods" window ( ui_mods_menu.script ) and is never grey: the window lists the addons with
 	-- settings of their own, with and without SSS.
-	-- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 13 В«РњРѕРґРёВ» - РєРЅРѕРїРєР° В«РњРѕРґРёВ». Р’РѕРЅР° СЃС‚РѕС—С‚СЊ РїРѕСЂСѓС‡ С–Р·
-	-- "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ", РґРµ СЃС‚РѕСЏР»Р° РєРЅРѕРїРєР° РІС–РєРЅР° "Wind Leaves Settings" Р°РґРґРѕРЅР° Weather_ATMOS,
-	-- РІС–РґРєСЂРёРІР°С” РІС–РєРЅРѕ В«РњРѕРґРёВ» ( ui_mods_menu.script ) С– РЅС–РєРѕР»Рё РЅРµ СЃС–СЂР°: РІС–РєРЅРѕ РїРѕРєР°Р·СѓС” Р°РґРґРѕРЅРё Р·
-	-- РІР»Р°СЃРЅРёРјРё РЅР°Р»Р°С€С‚СѓРІР°РЅРЅСЏРјРё С– Р· SSS, С– Р±РµР· РЅСЊРѕРіРѕ.
+	-- Створено (Ivan Danko, 2026-11-18): пункт 13 «Моди» - кнопка «Моди». Вона стоїть поруч із
+	-- "Налаштування рушія", де стояла кнопка вікна "Wind Leaves Settings" аддона Weather_ATMOS,
+	-- відкриває вікно «Моди» ( ui_mods_menu.script ) і ніколи не сіра: вікно показує аддони з
+	-- власними налаштуваннями і з SSS, і без нього.
 	local btn_mods				= xml:Init3tButton("tab_video:btn_mods", self.dlg_video)
 	self:Register				(btn_mods, "btn_mods")
 
@@ -246,10 +246,10 @@ function options_dialog:InitCallBacks()
 	self:AddCallback("btn_pbr_basic",		ui_events.BUTTON_CLICKED,	self.OnBtnPBRBasic,			self)
 	self:AddCallback("btn_pbr_reset",		ui_events.BUTTON_CLICKED,	self.OnBtnPBRReset,			self)
 	-- Written by Ivan Danko, 2026-11-18: item 9 stage F - the "Engine settings" button
-	-- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - РєРЅРѕРїРєР° "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ"
+	-- Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - кнопка "Налаштування рушія"
 	self:AddCallback("btn_cpu",				ui_events.BUTTON_CLICKED,	self.OnBtnCPU,				self)
 	-- Written by Ivan Danko, 2026-11-18: item 13 "Mods" - the "Mods" button
-	-- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 13 В«РњРѕРґРёВ» - РєРЅРѕРїРєР° В«РњРѕРґРёВ»
+	-- Створено (Ivan Danko, 2026-11-18): пункт 13 «Моди» - кнопка «Моди»
 	self:AddCallback("btn_mods",				ui_events.BUTTON_CLICKED,	self.OnBtnMods,				self)
 	self:AddCallback("btn_accept",			ui_events.BUTTON_CLICKED,	self.OnBtnAccept,			self)
 	self:AddCallback("btn_cancel",			ui_events.BUTTON_CLICKED,	self.OnBtnCancel,			self)
@@ -438,9 +438,9 @@ end
 -- Written by Ivan Danko, 2026-11-18: item 9 stage F - the "Engine settings" button opens the
 -- "Engine settings" window ( ui_cpu_menu.script ), built once per options dialog and kept the way
 -- OnBtnSSFX keeps the "SSS Settings" one.
--- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 9 РµС‚Р°Рї F - РєРЅРѕРїРєР° "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ" РІС–РґРєСЂРёРІР°С” РІС–РєРЅРѕ
--- "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ" ( ui_cpu_menu.script ), СЏРєРµ Р±СѓРґСѓС”С‚СЊСЃСЏ СЂР°Р· РЅР° РґС–Р°Р»РѕРі РЅР°Р»Р°С€С‚СѓРІР°РЅСЊ С–
--- Р·Р±РµСЂС–РіР°С”С‚СЊСЃСЏ С‚Р°Рє, СЏРє OnBtnSSFX Р·Р±РµСЂС–РіР°С” РІС–РєРЅРѕ "SSS Settings".
+-- Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - кнопка "Налаштування рушія" відкриває вікно
+-- "Налаштування рушія" ( ui_cpu_menu.script ), яке будується раз на діалог налаштувань і
+-- зберігається так, як OnBtnSSFX зберігає вікно "SSS Settings".
 function options_dialog:OnBtnCPU()
 	if self.dlg_cpu == nil then
 		self.dlg_cpu = ui_cpu_menu.cpu_menu()
@@ -454,9 +454,9 @@ end
 -- Written by Ivan Danko, 2026-11-18: item 13 "Mods" - the "Mods" button opens the "Mods" window
 -- ( ui_mods_menu.script ), built once per options dialog and kept the way OnBtnCPU keeps the
 -- "Engine settings" one.
--- РЎС‚РІРѕСЂРµРЅРѕ (Ivan Danko, 2026-11-18): РїСѓРЅРєС‚ 13 В«РњРѕРґРёВ» - РєРЅРѕРїРєР° В«РњРѕРґРёВ» РІС–РґРєСЂРёРІР°С” РІС–РєРЅРѕ В«РњРѕРґРёВ»
--- ( ui_mods_menu.script ), СЏРєРµ Р±СѓРґСѓС”С‚СЊСЃСЏ СЂР°Р· РЅР° РґС–Р°Р»РѕРі РЅР°Р»Р°С€С‚СѓРІР°РЅСЊ С– Р·Р±РµСЂС–РіР°С”С‚СЊСЃСЏ С‚Р°Рє, СЏРє
--- OnBtnCPU Р·Р±РµСЂС–РіР°С” РІС–РєРЅРѕ "РќР°Р»Р°С€С‚СѓРІР°РЅРЅСЏ СЂСѓС€С–СЏ".
+-- Створено (Ivan Danko, 2026-11-18): пункт 13 «Моди» - кнопка «Моди» відкриває вікно «Моди»
+-- ( ui_mods_menu.script ), яке будується раз на діалог налаштувань і зберігається так, як
+-- OnBtnCPU зберігає вікно "Налаштування рушія".
 function options_dialog:OnBtnMods()
 	if self.dlg_mods == nil then
 		self.dlg_mods = ui_mods_menu.mods_menu()
@@ -539,7 +539,7 @@ function options_dialog:OnBtnSSFXReset()
 	-- the MIDDLE OF ITS RANGE ( xrGame\ui\UITrackBar.cpp:248-255 ), which is not a default: a
 	-- reset left every slider halfway along its travel instead of where SSFX ships it, and that
 	-- is how pressing reset used to leave the picture broken. The engine code is Call of
-	-- Pripyat's own and is shared with the vanilla В«Р‘Р°Р·РѕРІС–В» button, so it stays untouched.
+	-- Pripyat's own and is shared with the vanilla «Базові» button, so it stays untouched.
 	--
 	-- Instead the author's values go to the console first and the page is re-read from it
 	-- afterwards - the same pattern OnBtnKeybDefault uses for the key bindings. The table is

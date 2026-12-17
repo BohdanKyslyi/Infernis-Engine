@@ -58,6 +58,9 @@
 #include "../../stalker_decision_space.h"
 #include "../../agent_member_manager.h"
 #include "../../location_manager.h"
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 ( plan step 3c, the FPS with many NPC ) - the frame parts
+// Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 ( крок 3в плану, FPS з багатьма NPC ) - частини кадру
+#include "../../../xrEngine/frame_parts.h"
 //#include "smart_cover_animation_selector.h"
 //#include "smart_cover_animation_planner.h"
 //#include "smart_cover_planner_target_selector.h"
@@ -1034,14 +1037,266 @@ CPHDestroyable* CAI_Stalker::ph_destroyable() {
 
 #include "../../enemy_manager.h"
 
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 ( plan step 3c, the FPS with many NPC ) - the split of the NPC
+// update ( his test of 2026-12-10 19:22: in the long frames of the fights the scheduler took about 19 ms, of it AI think
+// 3.4..3.9 ms and the object scripts 4.0..4.9 ms, the rest not split ). While "cpu_frame_stats 1" each stalker update
+// ( CAI_Stalker::shedule_Update ) is measured by its parts: the object handler made ( rare ), the delayed animation
+// callbacks and the agent manager, the vision, the memory, the inherited update ( of it the object scripts, the frame
+// part FP_OBJECT_SCRIPTS ), the think ( of it the brain and the movement, CAI_Stalker::Think ), the feel touch, the
+// inventory, the physics; each monster update ( CCustomMonster::shedule_Update, CustomMonster.cpp ) by the vision, the
+// memory, the inherited update, the think, the action. Every 5 s ( CLevel::OnFrame, after the ruler C-1 ) the lines
+// "* Crowd NPC update ( C-2 )": the average of a frame, the worst frame, the slowest stalker update. Only measured: the
+// same game.
+// Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 ( крок 3в плану, FPS з багатьма NPC ) - розклад оновлення NPC
+// ( його тест 2026-12-10 19:22: у довгих кадрах боїв планувальник забирав близько 19 мс, з них AI think 3.4..3.9 мс і
+// скрипти об'єктів 4.0..4.9 мс, решта не розкладена ). Поки "cpu_frame_stats 1", кожне оновлення сталкера
+// ( CAI_Stalker::shedule_Update ) вимірюється за його частинами: створення обробника об'єктів ( рідко ), відкладені
+// виклики анімацій і менеджер агентів, зір, пам'ять, успадковане оновлення ( з нього скрипти об'єктів, частина кадру
+// FP_OBJECT_SCRIPTS ), мислення ( з нього мозок і рух, CAI_Stalker::Think ), дотик, інвентар, фізика; кожне оновлення
+// монстра ( CCustomMonster::shedule_Update, CustomMonster.cpp ) - за зором, пам'яттю, успадкованим оновленням,
+// мисленням, дією. Кожні 5 с ( CLevel::OnFrame, після лінійки C-1 ) рядки "* Crowd NPC update ( C-2 )": середнє за
+// кадр, найгірший кадр, найповільніше оновлення сталкера. Лише замір: та сама гра.
+namespace {
+enum : u32 {
+    CROWD_NPC_HANDLER,   // the object handler made ( rare ) / створення обробника об'єктів ( рідко )
+    CROWD_NPC_CALLBACKS, // the delayed animation callbacks, the agent manager / відкладені виклики анімацій, менеджер агентів
+    CROWD_NPC_VISION,    // Exec_Visibility / зір
+    CROWD_NPC_MEMORY,    // the memory / пам'ять
+    CROWD_NPC_INHERITED, // CEntityAlive::shedule_Update / успадковане оновлення
+    CROWD_NPC_SCRIPTS,   // of it: the object scripts ( FP_OBJECT_SCRIPTS ) / з нього: скрипти об'єктів
+    CROWD_NPC_THINK,     // ProcessScripts or Think / мислення
+    CROWD_NPC_BRAIN,     // of it: brain().update / з нього: мозок
+    CROWD_NPC_MOVEMENT,  // of it: movement().update / з нього: рух
+    CROWD_NPC_FEEL,      // feel_touch_update / дотик
+    CROWD_NPC_INVENTORY, // UpdateInventoryOwner / інвентар
+    CROWD_NPC_PHYSICS,   // the physics support's update / оновлення підтримки фізики
+    CROWD_NPC_ACTION,    // the monster's Exec_Action / дія монстра
+    CROWD_NPC_PARTS
+};
+// the parts not inside another part: the whole update = their sum + the rest
+// частини, що не всередині іншої частини: усе оновлення = їхня сума + решта
+const u32 cn_outer_parts[] = {CROWD_NPC_HANDLER, CROWD_NPC_CALLBACKS, CROWD_NPC_VISION,  CROWD_NPC_MEMORY,
+                              CROWD_NPC_INHERITED, CROWD_NPC_THINK, CROWD_NPC_FEEL, CROWD_NPC_INVENTORY,
+                              CROWD_NPC_PHYSICS, CROWD_NPC_ACTION};
+
+// one stalker update being measured / одне оновлення сталкера, що вимірюється
+struct crowd_npc_update {
+    const CAI_Stalker* npc;
+    u64 ticks[CROWD_NPC_PARTS];
+    u64 seen;    // the vision's list after the vision / список зору після зору
+    u32 visions; // the vision's runs / запуски зору
+};
+crowd_npc_update* cn_current = nullptr; // nullptr while no stalker update is measured / nullptr, поки жодне не вимірюється
+
+// one kind ( the stalkers or the monsters ) in the window / один вид ( сталкери або монстри ) у вікні
+struct crowd_npc_kind {
+    u32 updates;
+    u64 whole;
+    u64 ticks[CROWD_NPC_PARTS];
+    u32 frame;       // Device.dwFrame of frame_whole / Device.dwFrame для frame_whole
+    u64 frame_whole; // the updates of this frame so far / оновлення цього кадру досі
+    u64 worst;       // the updates of the worst frame / оновлення найгіршого кадру
+};
+
+// the window of 5 s / вікно 5 с
+struct crowd_npc_window {
+    u64 start;  // frame_part_now(), 0 = not started / 0 = не почалося
+    u32 frames; // the calls of CLevel::OnFrame / виклики CLevel::OnFrame
+    crowd_npc_kind stalkers;
+    crowd_npc_kind monsters;
+    u64 seen;    // the stalkers' vision lists, summed / списки зору сталкерів, сума
+    u32 visions; // the stalkers' vision runs / запуски зору сталкерів
+    u64 slowest; // the slowest stalker update / найповільніше оновлення сталкера
+    u64 slowest_ticks[CROWD_NPC_PARTS];
+    string128 slowest_name;
+};
+crowd_npc_window cn_window = {};
+
+double cn_ms(u64 ticks) { return CPU::qpc_freq ? double(ticks) * 1000.0 / double(CPU::qpc_freq) : 0.0; }
+
+// one update into its kind; a new Device.dwFrame closes the previous frame
+// одне оновлення до його виду; новий Device.dwFrame закриває попередній кадр
+void cn_put(crowd_npc_kind& k, u64 whole, const u64 (&ticks)[CROWD_NPC_PARTS]) {
+    ++k.updates;
+    k.whole += whole;
+    for (u32 i = 0; i < CROWD_NPC_PARTS; ++i)
+        k.ticks[i] += ticks[i];
+    if (k.frame != Device.dwFrame) {
+        if (k.frame_whole > k.worst)
+            k.worst = k.frame_whole;
+        k.frame = Device.dwFrame;
+        k.frame_whole = 0;
+    }
+    k.frame_whole += whole;
+}
+
+// a kind's rest: the whole update without its outer parts / решта виду: усе оновлення без його зовнішніх частин
+u64 cn_rest(const crowd_npc_kind& k) {
+    u64 known = 0;
+    for (const u32 part : cn_outer_parts)
+        known += k.ticks[part];
+    return k.whole > known ? k.whole - known : 0;
+}
+
+// a part's start: 0 while no stalker update is measured / початок частини: 0, поки оновлення сталкера не вимірюється
+inline u64 crowd_npc_begin() { return cn_current ? frame_part_now() : 0; }
+
+// a part's end: its time into the measured update / кінець частини: її час до оновлення, що вимірюється
+inline void crowd_npc_end(u32 part, u64 start) {
+    if (start)
+        cn_current->ticks[part] += frame_part_now() - start;
+}
+
+// the vision's end: its time and its list ( Feel::Vision::feel_visible: the objects in its view, it traces them )
+// кінець зору: його час і його список ( Feel::Vision::feel_visible: об'єкти в його полі зору, він їх трасує )
+inline void crowd_npc_end_vision(u64 start) {
+    if (!start)
+        return;
+    crowd_npc_end(CROWD_NPC_VISION, start);
+    cn_current->seen += cn_current->npc->feel_visible.size();
+    ++cn_current->visions;
+}
+
+// the object scripts of this frame so far ( FP_OBJECT_SCRIPTS ), read only while measured
+// скрипти об'єктів цього кадру досі ( FP_OBJECT_SCRIPTS ), читаються лише під час заміру
+inline u64 crowd_npc_scripts() {
+    u64 ticks = 0;
+    u32 calls = 0;
+    if (cn_current)
+        frame_part_read(FP_OBJECT_SCRIPTS, ticks, calls);
+    return ticks;
+}
+
+// the inherited update's end: its time and, of it, the object scripts' time
+// кінець успадкованого оновлення: його час і, з нього, час скриптів об'єктів
+inline void crowd_npc_end_inherited(u64 start, u64 scripts) {
+    if (!start)
+        return;
+    crowd_npc_end(CROWD_NPC_INHERITED, start);
+    const u64 scripts_now = crowd_npc_scripts();
+    cn_current->ticks[CROWD_NPC_SCRIPTS] += scripts_now >= scripts ? scripts_now - scripts : 0;
+}
+
+// one stalker update: from the start of CAI_Stalker::shedule_Update to its end, at its end into the window
+// одне оновлення сталкера: від початку CAI_Stalker::shedule_Update до його кінця, у його кінці - до вікна
+struct crowd_stalker_scope {
+    u64 start;
+    crowd_npc_update rec;
+    crowd_npc_update* outer;
+    explicit crowd_stalker_scope(const CAI_Stalker* npc) : start(frame_part_begin()) {
+        if (!start)
+            return;
+        rec = crowd_npc_update();
+        rec.npc = npc;
+        outer = cn_current;
+        cn_current = &rec;
+    }
+    ~crowd_stalker_scope() {
+        if (!start)
+            return;
+        const u64 whole = frame_part_now() - start;
+        cn_current = outer;
+        crowd_npc_window& w = cn_window;
+        cn_put(w.stalkers, whole, rec.ticks);
+        w.seen += rec.seen;
+        w.visions += rec.visions;
+        if (whole <= w.slowest)
+            return;
+        w.slowest = whole;
+        for (u32 i = 0; i < CROWD_NPC_PARTS; ++i)
+            w.slowest_ticks[i] = rec.ticks[i];
+        const shared_str name = rec.npc->cName();
+        const shared_str section = rec.npc->cNameSect();
+        xr_sprintf(w.slowest_name, "%.60s ( %.60s )", name.c_str() ? name.c_str() : "?",
+                   section.c_str() ? section.c_str() : "?");
+    }
+    crowd_stalker_scope(const crowd_stalker_scope&) = delete;
+    crowd_stalker_scope& operator=(const crowd_stalker_scope&) = delete;
+};
+} // namespace
+
+// CustomMonster.cpp, at the end of a measured monster update ( "cpu_frame_stats 1" only ): its parts into the window
+// CustomMonster.cpp, у кінці виміряного оновлення монстра ( лише "cpu_frame_stats 1" ): його частини до вікна
+void crowd_monster_put(u64 whole, u64 vision, u64 memory, u64 inherited_update, u64 think, u64 action) {
+    u64 ticks[CROWD_NPC_PARTS] = {};
+    ticks[CROWD_NPC_VISION] = vision;
+    ticks[CROWD_NPC_MEMORY] = memory;
+    ticks[CROWD_NPC_INHERITED] = inherited_update;
+    ticks[CROWD_NPC_THINK] = think;
+    ticks[CROWD_NPC_ACTION] = action;
+    cn_put(cn_window.monsters, whole, ticks);
+}
+
+// Level.cpp ( CLevel::OnFrame ), once a frame after the ruler C-1: every 5 s the lines of the window, then from zero;
+// while "cpu_frame_stats 0" the window stays at zero
+// Level.cpp ( CLevel::OnFrame ), раз на кадр після лінійки C-1: кожні 5 с рядки вікна, потім з нуля; поки
+// "cpu_frame_stats 0", вікно лишається нульовим
+void crowd_npc_print() {
+    crowd_npc_window& w = cn_window;
+    if (!ps_cpu_frame_stats) {
+        if (w.start)
+            w = crowd_npc_window();
+        return;
+    }
+    const u64 now = frame_part_now();
+    // the first frame: the window starts here, from zero / перший кадр: вікно починається тут, з нуля
+    if (!w.start) {
+        w = crowd_npc_window();
+        w.start = now;
+        return;
+    }
+    ++w.frames;
+    if (now - w.start < 5 * CPU::qpc_freq)
+        return;
+    const double frames = double(w.frames);
+    const crowd_npc_kind& s = w.stalkers;
+    const crowd_npc_kind& m = w.monsters;
+    // the last frame too / і останній кадр
+    const u64 s_worst = s.frame_whole > s.worst ? s.frame_whole : s.worst;
+    const u64 m_worst = m.frame_whole > m.worst ? m.frame_whole : m.worst;
+    if (s.updates)
+        Msg("* Crowd NPC update ( C-2 ), stalkers [a frame, avg ms]: %.1f updates, %.2f ms ( worst frame %.2f ) = vision "
+            "%.2f ( list %.1f objects ) | memory %.2f | inherited %.2f, of it object scripts %.2f | think %.2f ( brain %.2f, "
+            "movement %.2f ) | feel touch %.2f | inventory %.2f | physics %.2f | callbacks + agent %.2f | object handler "
+            "%.2f | the rest %.2f | slowest update: %s %.2f ms ( vision %.2f, memory %.2f, think %.2f )",
+            s.updates / frames, cn_ms(s.whole) / frames, cn_ms(s_worst), cn_ms(s.ticks[CROWD_NPC_VISION]) / frames,
+            w.visions ? double(w.seen) / double(w.visions) : 0.0, cn_ms(s.ticks[CROWD_NPC_MEMORY]) / frames,
+            cn_ms(s.ticks[CROWD_NPC_INHERITED]) / frames, cn_ms(s.ticks[CROWD_NPC_SCRIPTS]) / frames,
+            cn_ms(s.ticks[CROWD_NPC_THINK]) / frames, cn_ms(s.ticks[CROWD_NPC_BRAIN]) / frames,
+            cn_ms(s.ticks[CROWD_NPC_MOVEMENT]) / frames, cn_ms(s.ticks[CROWD_NPC_FEEL]) / frames,
+            cn_ms(s.ticks[CROWD_NPC_INVENTORY]) / frames, cn_ms(s.ticks[CROWD_NPC_PHYSICS]) / frames,
+            cn_ms(s.ticks[CROWD_NPC_CALLBACKS]) / frames, cn_ms(s.ticks[CROWD_NPC_HANDLER]) / frames,
+            cn_ms(cn_rest(s)) / frames, w.slowest_name[0] ? w.slowest_name : "?", cn_ms(w.slowest),
+            cn_ms(w.slowest_ticks[CROWD_NPC_VISION]), cn_ms(w.slowest_ticks[CROWD_NPC_MEMORY]),
+            cn_ms(w.slowest_ticks[CROWD_NPC_THINK]));
+    if (m.updates)
+        Msg("* Crowd NPC update ( C-2 ), monsters [a frame, avg ms]: %.1f updates, %.2f ms ( worst frame %.2f ) = vision "
+            "%.2f | memory %.2f | inherited %.2f | think %.2f | action %.2f | the rest %.2f",
+            m.updates / frames, cn_ms(m.whole) / frames, cn_ms(m_worst), cn_ms(m.ticks[CROWD_NPC_VISION]) / frames,
+            cn_ms(m.ticks[CROWD_NPC_MEMORY]) / frames, cn_ms(m.ticks[CROWD_NPC_INHERITED]) / frames,
+            cn_ms(m.ticks[CROWD_NPC_THINK]) / frames, cn_ms(m.ticks[CROWD_NPC_ACTION]) / frames,
+            cn_ms(cn_rest(m)) / frames);
+    w = crowd_npc_window();
+    w.start = now;
+}
+
 void CAI_Stalker::shedule_Update(u32 DT) {
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - this update measured by its parts ( crowd_stalker_scope
+    // above; only while "cpu_frame_stats 1" )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - це оновлення вимірюється за його частинами
+    // ( crowd_stalker_scope вище; лише поки "cpu_frame_stats 1" )
+    crowd_stalker_scope crowd_update(this);
     START_PROFILE("stalker")
     START_PROFILE("stalker/schedule_update")
     VERIFY2(getEnabled() || PPhysicsShell(), *cName());
 
     if (!CObjectHandler::planner().initialized()) {
         START_PROFILE("stalker/client_update/object_handler")
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the object handler made ( rare )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - створення обробника об'єктів ( рідко )
+        const u64 crowd_handler = crowd_npc_begin();
         update_object_handler();
+        crowd_npc_end(CROWD_NPC_HANDLER, crowd_handler);
         STOP_PROFILE
     }
     //	if (Position().distance_to(Level().CurrentEntity()->Position()) <= 50.f)
@@ -1059,11 +1314,17 @@ void CAI_Stalker::shedule_Update(u32 DT) {
     float dt = float(DT) / 1000.f;
 
     if (g_Alive()) {
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the delayed animation callbacks and the agent manager
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - відкладені виклики анімацій і менеджер агентів
+        const u64 crowd_callbacks = crowd_npc_begin();
         animation().play_delayed_callbacks();
 
 #ifndef USE_SCHEDULER_IN_AGENT_MANAGER
         agent_manager().update();
 #endif // USE_SCHEDULER_IN_AGENT_MANAGER
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the callbacks and the agent manager
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець викликів анімацій і менеджера агентів
+        crowd_npc_end(CROWD_NPC_CALLBACKS, crowd_callbacks);
 
 //		bool			check = !!memory().enemy().selected();
 #if 0 // def DEBUG
@@ -1074,11 +1335,18 @@ void CAI_Stalker::shedule_Update(u32 DT) {
                 fastdelegate::FastDelegate0<>(this, &CCustomMonster::Exec_Visibility));
         else {
             START_PROFILE("stalker/schedule_update/vision")
+            // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the vision, then its list ( Feel::Vision::feel_visible )
+            // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - зір, потім його список ( Feel::Vision::feel_visible )
+            const u64 crowd_vision = crowd_npc_begin();
             Exec_Visibility();
+            crowd_npc_end_vision(crowd_vision);
             STOP_PROFILE
         }
 
         START_PROFILE("stalker/schedule_update/memory")
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the memory: process_enemies and memory().update
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - пам'ять: process_enemies і memory().update
+        const u64 crowd_memory = crowd_npc_begin();
 
         START_PROFILE("stalker/schedule_update/memory/process")
         process_enemies();
@@ -1088,11 +1356,21 @@ void CAI_Stalker::shedule_Update(u32 DT) {
         memory().update(dt);
         STOP_PROFILE
 
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the memory
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець пам'яті
+        crowd_npc_end(CROWD_NPC_MEMORY, crowd_memory);
         STOP_PROFILE
     }
 
     START_PROFILE("stalker/schedule_update/inherited")
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the inherited update ( CEntityAlive::shedule_Update ) and, of
+    // it, the object scripts ( FP_OBJECT_SCRIPTS )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - успадковане оновлення ( CEntityAlive::shedule_Update ) і, з
+    // нього, скрипти об'єктів ( FP_OBJECT_SCRIPTS )
+    const u64 crowd_scripts = crowd_npc_scripts();
+    const u64 crowd_inherited = crowd_npc_begin();
     inherited::inherited::shedule_Update(DT);
+    crowd_npc_end_inherited(crowd_inherited, crowd_scripts);
     STOP_PROFILE
 
     if (Remote()) {
@@ -1101,6 +1379,11 @@ void CAI_Stalker::shedule_Update(u32 DT) {
         VERIFY(xr::valid(Position()));
         m_fTimeUpdateDelta = dt;
         Device.Statistic->AI_Think.Begin();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the think: ProcessScripts or Think ( of it the brain and
+        // the movement, CAI_Stalker::Think below )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - мислення: ProcessScripts або Think ( з нього мозок і
+        // рух, CAI_Stalker::Think нижче )
+        const u64 crowd_think = crowd_npc_begin();
         if (GetScriptControl())
             ProcessScripts();
         else
@@ -1108,6 +1391,9 @@ void CAI_Stalker::shedule_Update(u32 DT) {
             if (Device.dwFrame > (spawn_time() + g_AI_inactive_time))
 #endif
             Think();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the think
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець мислення
+        crowd_npc_end(CROWD_NPC_THINK, crowd_think);
         m_dwLastUpdateTime = Device.dwTimeGlobal;
         Device.Statistic->AI_Think.End();
         VERIFY(xr::valid(Position()));
@@ -1116,11 +1402,15 @@ void CAI_Stalker::shedule_Update(u32 DT) {
         float temp = conditions().health();
         if (temp > 0) {
             START_PROFILE("stalker/schedule_update/feel_touch")
+            // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the feel touch
+            // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - дотик
+            const u64 crowd_feel = crowd_npc_begin();
             Fvector C;
             float R;
             Center(C);
             R = Radius();
             feel_touch_update(C, R);
+            crowd_npc_end(CROWD_NPC_FEEL, crowd_feel);
             STOP_PROFILE
 
             START_PROFILE("stalker/schedule_update/net_update")
@@ -1147,7 +1437,11 @@ void CAI_Stalker::shedule_Update(u32 DT) {
     VERIFY(xr::valid(Position()));
 
     START_PROFILE("stalker/schedule_update/inventory_owner")
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the inventory
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - інвентар
+    const u64 crowd_inventory = crowd_npc_begin();
     UpdateInventoryOwner(DT);
+    crowd_npc_end(CROWD_NPC_INVENTORY, crowd_inventory);
     STOP_PROFILE
 
     //#ifdef DEBUG
@@ -1158,7 +1452,11 @@ void CAI_Stalker::shedule_Update(u32 DT) {
 
     START_PROFILE("stalker/schedule_update/physics")
     VERIFY(xr::valid(Position()));
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the physics
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - фізика
+    const u64 crowd_physics = crowd_npc_begin();
     m_pPhysics_support->in_shedule_Update(DT);
+    crowd_npc_end(CROWD_NPC_PHYSICS, crowd_physics);
     VERIFY(xr::valid(Position()));
     STOP_PROFILE
     STOP_PROFILE
@@ -1183,6 +1481,9 @@ void CAI_Stalker::Think() {
     u32 update_delta = Device.dwTimeGlobal - m_dwLastUpdateTime;
 
     START_PROFILE("stalker/schedule_update/think/brain")
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the brain ( a part of the think, CAI_Stalker::shedule_Update )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - мозок ( частина мислення, CAI_Stalker::shedule_Update )
+    const u64 crowd_brain = crowd_npc_begin();
     //	try {
     //		try {
     brain().update(update_delta);
@@ -1210,12 +1511,19 @@ void CAI_Stalker::Think() {
     //		brain().setup			(this);
     //		brain().update			(update_delta);
     //	}
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the brain
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець мозку
+    crowd_npc_end(CROWD_NPC_BRAIN, crowd_brain);
     STOP_PROFILE
 
     START_PROFILE("stalker/schedule_update/think/movement")
     if (!g_Alive())
         return;
 
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the movement ( a part of the think,
+    // CAI_Stalker::shedule_Update )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - рух ( частина мислення, CAI_Stalker::shedule_Update )
+    const u64 crowd_movement = crowd_npc_begin();
     //	try {
     movement().update(update_delta);
 //	}
@@ -1240,6 +1548,9 @@ void CAI_Stalker::Think() {
 	}
 #endif // DEBUG
 
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the movement
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець руху
+    crowd_npc_end(CROWD_NPC_MOVEMENT, crowd_movement);
     STOP_PROFILE
     STOP_PROFILE
 }

@@ -74,6 +74,20 @@ private:
 
     xr_vector<ref_texture> m_necessary;
 
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4a - the
+    // donor's creationGuard: a particle effect born on another core ( a child effect of
+    // ParticleGroup.cpp ) takes its geometry and vertex declaration here ( CreateGeom / _CreateDecl ) while
+    // the main thread can create or delete others; the lock keeps v_geoms / v_declarations whole. The
+    // same thread may take it again ( CreateGeom -> _CreateDecl ), as the donor's xrCriticalSection.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4а плану FPS -
+    // creationGuard донора: ефект частинок, народжений на іншому ядрі ( дочірній ефект
+    // ParticleGroup.cpp ), бере тут свою геометрію й опис вершин ( CreateGeom / _CreateDecl ), поки
+    // головний потік може створювати або видаляти інші; замок тримає v_geoms / v_declarations цілими.
+    // Той самий потік може взяти його ще раз ( CreateGeom -> _CreateDecl ), як xrCriticalSection донора.
+    std::recursive_mutex creationGuard;
+#endif
+
 public:
     CTextureDescrMngr m_textures_description;
     xr_vector<std::pair<shared_str, R_constant_setup*>> v_constant_setup;
@@ -92,6 +106,13 @@ public:
     void _DumpMemoryUsage();
 
     inline map_Blender& _GetBlenders() { return m_blenders; }
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: the new frame system, stage 1 "the measurement by group" - the pixel shaders,
+    // read only: the name of a shader group in the log ( dxRenderDeviceRender.cpp )
+    // Створено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 "замір за групами" - піксельні шейдери, лише
+    // читання: назва групи шейдерів у журналі ( dxRenderDeviceRender.cpp )
+    inline const map_PS& _GetPixelShaders() const { return m_ps; }
+#endif
 
     void DBG_VerifyGeoms();
     void DBG_VerifyTextures();

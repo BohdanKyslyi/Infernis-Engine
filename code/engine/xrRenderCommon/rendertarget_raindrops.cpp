@@ -67,8 +67,15 @@ void CRenderTarget::PhaseRainDrops()
 		Fvector4 uv6;
 	};
 
+#if RENDER == R_R4
+	// Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+	// «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+	float _w = float(r4_scale_w());
+	float _h = float(r4_scale_h());
+#else
 	float _w = float(Device.dwWidth);
 	float _h = float(Device.dwHeight);
+#endif
 	float ddw = 1.f / _w;
 	float ddh = 1.f / _h;
 	p0.set(.5f / _w, .5f / _h);
@@ -100,6 +107,10 @@ void CRenderTarget::PhaseRainDrops()
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 #if defined(USE_DX10) || defined(USE_DX11)
-	HW.pContext->CopyResource(rt_Generic_0->pTexture->surface_get(), dest_rt->pTexture->surface_get());
+	// Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+	// reference that nothing released ( a leak each time this ran ); it is the same texture.
+	// «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+	// посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному виконанн≥ ); це та сама текстура.
+	HW.pContext->CopyResource(rt_Generic_0->pSurface, dest_rt->pSurface);
 #endif
 }

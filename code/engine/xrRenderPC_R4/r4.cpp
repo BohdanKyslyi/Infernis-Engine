@@ -25,6 +25,11 @@
 // Змінено (Ivan Danko, 2026-11-14): етап E пункт 4 - збирання шейдерів наперед на всіх ядрах.
 #include "r4_shader_prebuild.h"
 #include "xrCore/xrTasks.h"
+// Written by Ivan Danko, 2026-12-08: the test run without a player ( bench_frame, right above CRender::OnFrame )
+// Створено (Ivan Danko, 2026-12-08): тестовий прогін без гравця ( bench_frame, одразу над CRender::OnFrame )
+#include "xrEngine/XR_IOConsole.h"
+#include "xrEngine/IGame_Level.h"
+#include <algorithm>
 
 CRender RImplementation;
 
@@ -122,15 +127,19 @@ static class cl_pos_decompress_params : public R_constant_setup {
         float VertTan = -1.0f * tanf(deg2rad(Device.fFOV / 2.0f));
         float HorzTan = -VertTan / Device.fASPECT;
 
-        RCache.set_c(C, HorzTan, VertTan, (2.0f * HorzTan) / (float)Device.dwWidth,
-                     (2.0f * VertTan) / (float)Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+        RCache.set_c(C, HorzTan, VertTan, (2.0f * HorzTan) / (float)r4_scale_w(),
+                     (2.0f * VertTan) / (float)r4_scale_h());
     }
 } binder_pos_decompress_params;
 
 static class cl_pos_decompress_params2 : public R_constant_setup {
     virtual void setup(R_constant* C) {
-        RCache.set_c(C, (float)Device.dwWidth, (float)Device.dwHeight, 1.0f / (float)Device.dwWidth,
-                     1.0f / (float)Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+        RCache.set_c(C, (float)r4_scale_w(), (float)r4_scale_h(), 1.0f / (float)r4_scale_w(),
+                     1.0f / (float)r4_scale_h());
     }
 } binder_pos_decompress_params2;
 
@@ -194,7 +203,9 @@ static class cl_scope_lens_size : public R_constant_setup {
                 chromatic_pixels = pSettings->r_float("shader_extensions", "scope_lens_chromatic_aberration");
             clamp(chromatic_pixels, 0.f, 10.f);
         }
-        RCache.set_c(C, (float)Device.dwWidth, (float)Device.dwHeight,
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h )
+        RCache.set_c(C, (float)r4_scale_w(), (float)r4_scale_h(),
                      chromatic_pixels, 0.f);
     }
 } binder_scope_lens_size;
@@ -222,9 +233,21 @@ static class cl_alpha_ref : public R_constant_setup {
 extern ENGINE_API BOOL r2_sun_static;
 extern ENGINE_API BOOL r2_advanced_pp; //	advanced post process and effects
 //////////////////////////////////////////////////////////////////////////
+// Written by Ivan Danko, 2026-12-05: FPS plan step 4e - the particle worker's entries ( r4_R_render.cpp )
+// Створено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - входи потоку частинок ( r4_R_render.cpp )
+void r4_ps_worker_bind();
+void r4_ps_worker_unbind();
+
 // Just two static storage
 void CRender::create() {
     Device.seqFrame.Add(this, REG_PRIORITY_HIGH + 0x12345678);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the particle
+    // worker's entries are set while this render lives ( r4_R_render.cpp; the donor binds its callback in the first
+    // frame of its particle manager ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - входи потоку
+    // частинок задані, поки живе цей рендер ( r4_R_render.cpp; донор прив'язує свій виклик у першому кадрі свого
+    // менеджера частинок ).
+    r4_ps_worker_bind();
 
     m_skinning = -1;
     m_MSAASample = -1;
@@ -675,7 +698,9 @@ void CRender::create() {
     ::PortalTraverser.initialize();
     FluidManager.Initialize(70, 70, 70);
     //	FluidManager.Initialize( 100, 100, 100 );
-    FluidManager.SetScreenSize(Device.dwWidth, Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the render size ( r4_scale.h ): the 3D fluids are drawn before the upscaler
+    // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір рендера ( r4_scale.h ): 3D-рідини малюються до апскейлера
+    FluidManager.SetScreenSize(r4_scale_render_w(), r4_scale_render_h());
 }
 
 // Item 9 stage B ( multithreading ): how long building the shaders takes, measured before stage E
@@ -1036,14 +1061,35 @@ void shader_source_crcs_reset() { shader_include_crcs.clear(); }
 // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - буфер вершин частинок
 // ( xrRenderCommon\ParticleEffect.cpp ) звільняється раніше за ресурси, від яких він залежить: на
 // завершенні рендера й під час скидання пристрою; новий створюється, коли він потрібен.
+// Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+// Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
 void r4_ps_geom_release();
 
+// Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR frame hook-up ( r4_fsr3_frame.h ):
+// OnFrame decides each frame; the session and its textures go before the render targets and the device.
+// Створено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - підключення FSR до кадру ( r4_fsr3_frame.h ):
+// OnFrame вирішує кожен кадр; сесія і її текстури звільняються раніше за цілі рендера і пристрій.
+void r4_fsr3_frame_begin();
+void r4_fsr3_frame_release();
+
 void CRender::destroy() {
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the particle
+    // worker is done and its entries go first ( r4_R_render.cpp; the donor clears its callback when the device
+    // goes, device.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - потік частинок
+    // закінчує, а його входи йдуть першими ( r4_R_render.cpp; донор очищає свій виклик, коли йде пристрій,
+    // device.cpp ).
+    r4_ps_worker_unbind();
     // Written by Ivan Danko, 2026-11-18: FPS plan step 2b part B - the particle vertex buffer goes
     // first ( r4_ps_geom_release above ).
     // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - буфер вершин частинок
     // звільняється першим ( r4_ps_geom_release вище ).
+    // Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+    // Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
     r4_ps_geom_release();
+    // Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR session and its textures go too.
+    // Створено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - сесія FSR і її текстури теж звільняються.
+    r4_fsr3_frame_release();
     // Edited by Ivan Danko, 2026-11-14: stage E point 4 - the pre-build stops ( what is built goes
     // into the cache ) before the measurement goes into the log.
     // Змінено (Ivan Danko, 2026-11-14): етап E пункт 4 - попереднє збирання зупиняється ( зібране
@@ -1072,7 +1118,14 @@ void CRender::reset_begin() {
     // first ( r4_ps_geom_release above CRender::destroy ).
     // Створено (Ivan Danko, 2026-11-18): крок 2б плану FPS, частина B - буфер вершин частинок
     // звільняється першим ( r4_ps_geom_release над CRender::destroy ).
+    // Edited by Ivan Danko, 2026-12-10: back ( step 4f took part B out on 2026-12-05 ).
+    // Змінено (Ivan Danko, 2026-12-10): повернуто ( крок 4д прибрав частину B 2026-12-05 ).
     r4_ps_geom_release();
+    // Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR session and its textures go too
+    // ( the render targets are created again in reset_end, the session in the next frame ).
+    // Створено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - сесія FSR і її текстури теж звільняються
+    // ( цілі рендера створюються знову в reset_end, сесія - у наступному кадрі ).
+    r4_fsr3_frame_release();
 
     // Update incremental shadowmap-visibility solver
     // BUG-ID: 10646
@@ -1118,7 +1171,9 @@ void CRender::reset_end() {
     Target = xr_new<CRenderTarget>();
 
     xrRender_apply_tf();
-    FluidManager.SetScreenSize(Device.dwWidth, Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the render size ( r4_scale.h ): the 3D fluids are drawn before the upscaler
+    // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір рендера ( r4_scale.h ): 3D-рідини малюються до апскейлера
+    FluidManager.SetScreenSize(r4_scale_render_w(), r4_scale_render_h());
 
     // Set this flag true to skip the first render frame,
     // that some data is not ready in the first frame (for example device camera position)
@@ -1133,7 +1188,144 @@ void CRender::OnFrame()
                         fastdelegate::FastDelegate0<>(&HOM,&CHOM::MT_RENDER));
         }
 }*/
+// Written by Ivan Danko, 2026-12-08: the test run without a player ( his «Я разрешаю тебе запускать игру и проводить
+// тест самому, пока меня нет» 2026-12-08 ). The key "-bench_script <file>" on the command line: <file> in userdata
+// ( $app_data_root$ ) holds lines "<seconds> <console command>"; each command runs <seconds> after the first frame of
+// the level, in the order of the times; a negative time runs at the first frame of the game, before the level loads
+// ( e.g. "-1 keypress_on_start 0" ). A line "@<seconds> <console command>" runs <seconds> after the first frame of the
+// game, with a level or without it ( e.g. the load of a save from the main menu ). A line that starts with ';' or '#'
+// is a comment. Each command goes into the log as "* [BENCH] <seconds> s: <command>" ( "@<seconds>" for an "@" line ).
+// The file brings back what it changes and ends with "quit". Without the key nothing happens.
+// Edited by Ivan Danko, 2026-12-08: the "@" lines - the first run fell, because "-start" on the command line turns the
+// main menu on over the level that loads ( GamePersistent.cpp start_logo_intro, its "else" ), and the menu draws the
+// level before it is ready; an "@" line loads the save from the main menu, as the game's own menu does. Both clocks
+// count only the time with the game window active ( Device.b_is_Active ): without the window the game stands on a
+// pause ( CGamePersistent::OnAppDeactivate ), and Device.dwTimeContinual goes back when the window comes back
+// ( device.cpp OnWM_Activate ). Each change of the window's state goes into the log.
+// Створено (Ivan Danko, 2026-12-08): тестовий прогін без гравця ( його «Я разрешаю тебе запускать игру и проводить
+// тест самому, пока меня нет» 2026-12-08 ). Ключ "-bench_script <файл>" у командному рядку: <файл> в userdata
+// ( $app_data_root$ ) містить рядки "<секунди> <команда консолі>"; кожна команда виконується через <секунди> після
+// першого кадру рівня, у порядку часу; від'ємний час - у перший кадр гри, до завантаження рівня ( наприклад
+// "-1 keypress_on_start 0" ). Рядок "@<секунди> <команда консолі>" виконується через <секунди> після першого кадру
+// гри, з рівнем або без нього ( наприклад завантаження збереження з головного меню ). Рядок, що починається з ';' або
+// '#', - коментар. Кожна команда йде в журнал як "* [BENCH] <секунди> s: <команда>" ( "@<секунди>" для рядка "@" ).
+// Файл повертає те, що змінює, і закінчується "quit". Без ключа нічого не відбувається.
+// Змінено (Ivan Danko, 2026-12-08): рядки "@" - перший прогін упав, бо "-start" у командному рядку вмикає головне
+// меню над рівнем, що завантажується ( GamePersistent.cpp start_logo_intro, його "else" ), і меню малює рівень до його
+// готовності; рядок "@" завантажує збереження з головного меню, як це робить власне меню гри. Обидва годинники
+// лічать лише час з активним вікном гри ( Device.b_is_Active ): без вікна гра стоїть на паузі
+// ( CGamePersistent::OnAppDeactivate ), а Device.dwTimeContinual іде назад, коли вікно повертається
+// ( device.cpp OnWM_Activate ). Кожна зміна стану вікна йде в журнал.
+namespace {
+struct bench_line {
+    float t;
+    xr_string cmd;
+};
+struct bench_state {
+    bool read = false;           // the command line was looked at / командний рядок переглянуто
+    xr_vector<bench_line> lines; // the level's lines, by time / рядки рівня, за часом
+    u32 next = 0;                // the next line to run / наступний рядок
+    xr_vector<bench_line> game;  // the "@" lines, by time / рядки "@", за часом
+    u32 game_next = 0;           // the next "@" line / наступний рядок "@"
+    bool level_in = false;       // the level's clock goes / годинник рівня йде
+    u32 last = 0;                // Device.dwTimeContinual of the frame before / попереднього кадру
+    double game_ms = 0;          // active time from the game's first frame / активний час від першого кадру гри
+    double level_ms = 0;         // active time from the level's first frame / активний час від першого кадру рівня
+    int active = -1;             // the window's state in the log; -1 = not yet / стан вікна в журналі; -1 = ще ні
+};
+bench_state g_bench;
+
+void bench_run(const bench_line& l, bool game) {
+    Msg("* [BENCH] %s%.1f s: %s", game ? "@" : "", l.t, l.cmd.c_str());
+    Console->Execute(l.cmd.c_str());
+}
+
+void bench_read() {
+    g_bench.read = true;
+    g_bench.last = Device.dwTimeContinual;
+    LPCSTR key = strstr(Core.Params, "-bench_script ");
+    if (!key)
+        return;
+    string_path name = {};
+    if (sscanf_s(key + xr_strlen("-bench_script "), "%511s", name, u32(sizeof(name))) != 1 || !name[0])
+        return;
+    string_path full;
+    FS.update_path(full, "$app_data_root$", name);
+    FILE* f = nullptr;
+    if (fopen_s(&f, full, "rb") || !f) {
+        Msg("! [BENCH] the file '%s' is not there: no test run", full);
+        return;
+    }
+    string4096 line;
+    while (fgets(line, sizeof(line), f)) {
+        char* s = line;
+        while (*s == ' ' || *s == '\t')
+            ++s;
+        for (char* e = s + xr_strlen(s); e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n');
+             --e)
+            e[-1] = 0;
+        if (!*s || *s == ';' || *s == '#')
+            continue;
+        const bool game = *s == '@';
+        const char* c = game ? s + 1 : s;
+        float t = 0;
+        int at = 0;
+        if (sscanf_s(c, "%f %n", &t, &at) != 1 || !at || !c[at] || (game && t < 0)) {
+            Msg("! [BENCH] a line without a time and a command: %s", s);
+            continue;
+        }
+        (game ? g_bench.game : g_bench.lines).push_back({t, xr_string(c + at)});
+    }
+    fclose(f);
+    const auto by_time = [](const bench_line& a, const bench_line& b) { return a.t < b.t; };
+    std::stable_sort(g_bench.lines.begin(), g_bench.lines.end(), by_time);
+    std::stable_sort(g_bench.game.begin(), g_bench.game.end(), by_time);
+    Msg("* [BENCH] %u commands from '%s'", u32(g_bench.lines.size() + g_bench.game.size()), full);
+    while (g_bench.next < g_bench.lines.size() && g_bench.lines[g_bench.next].t < 0)
+        bench_run(g_bench.lines[g_bench.next++], false);
+}
+
+// CRender::OnFrame: the commands whose time has come / команди, чий час настав
+void bench_frame() {
+    if (!g_bench.read)
+        bench_read();
+    if (g_bench.next >= g_bench.lines.size() && g_bench.game_next >= g_bench.game.size())
+        return;
+    // this frame's time counts only with the game window active / час цього кадру лічиться лише з активним вікном гри
+    const u32 now = Device.dwTimeContinual;
+    const s32 step = s32(now - g_bench.last);
+    g_bench.last = now;
+    const int active = Device.b_is_Active ? 1 : 0;
+    if (active != g_bench.active) {
+        g_bench.active = active;
+        Msg("* [BENCH] the game window is %s", active ? "active: the clocks go" : "not active: the clocks stand");
+    }
+    const double ms = active && step > 0 ? double(step) : 0.0;
+    g_bench.game_ms += ms;
+    while (g_bench.game_next < g_bench.game.size() &&
+           double(g_bench.game[g_bench.game_next].t) * 1000.0 <= g_bench.game_ms)
+        bench_run(g_bench.game[g_bench.game_next++], true);
+    if (!g_bench.level_in) {
+        if (!g_pGameLevel || !g_pGameLevel->bReady || Device.dwPrecacheFrame)
+            return;
+        g_bench.level_in = true;
+        Msg("* [BENCH] the level is in: the clock starts");
+    } else
+        g_bench.level_ms += ms;
+    while (g_bench.next < g_bench.lines.size() && double(g_bench.lines[g_bench.next].t) * 1000.0 <= g_bench.level_ms)
+        bench_run(g_bench.lines[g_bench.next++], false);
+}
+} // namespace
+
 void CRender::OnFrame() {
+    // Written by Ivan Danko, 2026-12-08: the test run without a player ( bench_frame above )
+    // Створено (Ivan Danko, 2026-12-08): тестовий прогін без гравця ( bench_frame вище )
+    bench_frame();
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - first delete the
+    // deferred delete queue, as the donor does at the start of the frame ( device.cpp ModelDefferClear ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS - спочатку видалити
+    // чергу відкладеного видалення, як це робить донор на початку кадру ( device.cpp ModelDefferClear ).
+    Models->DeleteQueuedDeffer();
     Models->DeleteQueue();
     if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC)) {
         // MT-details (@front)
@@ -1154,6 +1346,12 @@ void CRender::OnFrame() {
     // Змінено (Ivan Danko, 2026-11-14): етап E пункт 4 - попередньо зібрані шейдери, яких гра не
     // взяла, записуються в кеш потроху щокадру.
     shader_prebuild_frame();
+
+    // Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR decision for this frame: on or
+    // off, the session, the sub-pixel shift of the frame ( r4_fsr3_frame.h ).
+    // Створено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - рішення FSR для цього кадру: увімкнено
+    // чи ні, сесія, субпіксельний зсув кадру ( r4_fsr3_frame.h ).
+    r4_fsr3_frame_begin();
 }
 
 // Implementation
@@ -1171,6 +1369,15 @@ IRenderVisual* CRender::model_Duplicate(IRenderVisual* V) {
 void CRender::model_Delete(IRenderVisual*& V, BOOL bDiscard) {
     dxRender_Visual* pVisual = (dxRender_Visual*)V;
     Models->Delete(pVisual, bDiscard);
+    V = 0;
+}
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - the donor's
+// model_Delete_Deffered ( r4.cpp ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS -
+// model_Delete_Deffered донора ( r4.cpp ).
+void CRender::model_Delete_Deffered(IRenderVisual*& V) {
+    dxRender_Visual* pVisual = (dxRender_Visual*)V;
+    Models->DeleteDeffered(pVisual);
     V = 0;
 }
 IRender_DetailModel* CRender::model_CreateDM(IReader* F) {
@@ -1263,7 +1470,22 @@ BOOL CRender::occ_visible(vis_data& P) { return HOM.visible(P); }
 BOOL CRender::occ_visible(sPoly& P) { return HOM.visible(P); }
 BOOL CRender::occ_visible(Fbox& P) { return HOM.visible(P); }
 
-void CRender::add_Visual(IRenderVisual* V) { add_leafs_Dynamic((dxRender_Visual*)V); }
+// Edited by Ivan Danko, 2026-12-09: ruler 2-3 ( culling stage 2c ) - the time of add_Visual while a search's split
+// window is open ( r4_frame_parts.h; "cpu_frame_stats 1" only ): the part of an object's own call that the render does
+// Змінено (Ivan Danko, 2026-12-09): замір 2-3 ( етап 2c відсікання ) - час add_Visual, поки вікно поділу пошуку
+// відкрите ( r4_frame_parts.h; лише "cpu_frame_stats 1" ): частина власного виклику об'єкта, яку робить рендер
+#include "r4_frame_parts.h"
+#include "xrEngine/fmesh.h"
+// Edited by Ivan Danko, 2026-12-09: ruler 2-4 - add_Visual's time by the visual's kind too ( skeletons, particles )
+// Змінено (Ivan Danko, 2026-12-09): замір 2-4 - час add_Visual також за видом візуала ( скелети, частинки )
+void CRender::add_Visual(IRenderVisual* V) {
+    const r4_vis_addv_timer r4_addv_timer;
+    const u32 r4_type = ((dxRender_Visual*)V)->Type;
+    const r4_vis_kind_timer r4_kind_timer(r4_type == MT_SKELETON_ANIM || r4_type == MT_SKELETON_RIGID ? 1u
+                                          : r4_type == MT_PARTICLE_GROUP || r4_type == MT_PARTICLE_EFFECT ? 2u
+                                                                                                         : 0u);
+    add_leafs_Dynamic((dxRender_Visual*)V);
+}
 void CRender::add_Geometry(IRenderVisual* V) { add_Static((dxRender_Visual*)V, View->getMask()); }
 void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, CDB::TRI* T,
                                  Fvector* verts) {
@@ -2019,6 +2241,11 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
                                 LPCSTR pFunctionName, LPCSTR pTarget, DWORD Flags, void*& result) {
     // item 9 stage B: the shader build measurement ( shader_build_note at the end )
     const shader_build_clock::time_point build_start = shader_build_clock::now();
+    // Written by Ivan Danko, 2026-12-09: ruler N-0 - a shader made ( from the cache or compiled ) as a frame part
+    // ( "cpu_frame_stats 1" only )
+    // Створено (Ivan Danko, 2026-12-09): замір N-0 - створений шейдер ( з кешу або скомпільований ) як частина кадру
+    // ( лише "cpu_frame_stats 1" )
+    const frame_part_scope fp_shader(FP_LOAD_SHADER);
     D3D_SHADER_MACRO defines[128];
     int def_it = 0;
     char c_smapsize[32];

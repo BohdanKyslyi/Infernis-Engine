@@ -133,10 +133,10 @@
              ( r__saturation, 0 - 2, 1 = as before ) under the "Brightness" row, where the
              "Full screen" row stood. ui_mm_opt_main.script builds it on DX11 only, like the
              actor's shadow row: the other renderers do not apply the saturation.
-             Ð¡Ñ‚Ð²Ð¾Ñ€ÐµÐ½Ð¾ (Ivan Danko, 2026-11-25): ÐºÑ€Ð¾Ðº 1 (Ð°) Ð¿Ð»Ð°Ð½Ñƒ - Ð¿Ð¾Ð²Ð·ÑƒÐ½Ð¾Ðº Â«ÐÐ°ÑÐ¸Ñ‡ÐµÐ½Ñ–ÑÑ‚ÑŒÂ»
-             ( r__saturation, 0 - 2, 1 = ÑÐº Ñ€Ð°Ð½Ñ–ÑˆÐµ ) Ð¿Ñ–Ð´ Ñ€ÑÐ´ÐºÐ¾Ð¼ Â«Ð¯ÑÐºÑ€Ð°Ð²Ñ–ÑÑ‚ÑŒÂ», Ð´Ðµ ÑÑ‚Ð¾ÑÐ² Ñ€ÑÐ´Ð¾Ðº
-             Â«ÐŸÐ¾Ð²Ð½Ð¸Ð¹ ÐµÐºÑ€Ð°Ð½Â». Ð™Ð¾Ð³Ð¾ Ð±ÑƒÐ´ÑƒÑ” ui_mm_opt_main.script Ð»Ð¸ÑˆÐµ Ð½Ð° DX11, ÑÐº Ñ€ÑÐ´Ð¾Ðº
-             Â«Ð¢Ñ–Ð½ÑŒ Ð³Ñ€Ð°Ð²Ñ†ÑÂ»: Ñ–Ð½ÑˆÑ– Ñ€ÐµÐ½Ð´ÐµÑ€Ð¸ Ð½Ð°ÑÐ¸Ñ‡ÐµÐ½Ñ–ÑÑ‚ÑŒ Ð½Ðµ Ð·Ð°ÑÑ‚Ð¾ÑÐ¾Ð²ÑƒÑŽÑ‚ÑŒ. -->
+             Ñòâîðåíî (Ivan Danko, 2026-11-25): êðîê 1 (à) ïëàíó - ïîâçóíîê «Íàñè÷åí³ñòü»
+             ( r__saturation, 0 - 2, 1 = ÿê ðàí³øå ) ï³ä ðÿäêîì «ßñêðàâ³ñòü», äå ñòîÿâ ðÿäîê
+             «Ïîâíèé åêðàí». Éîãî áóäóº ui_mm_opt_main.script ëèøå íà DX11, ÿê ðÿäîê
+             «Ò³íü ãðàâöÿ»: ³íø³ ðåíäåðè íàñè÷åí³ñòü íå çàñòîñîâóþòü. -->
         <cap_saturation x="15" y="183" width="135" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">ui_mm_saturation</text>
         </cap_saturation>
@@ -146,8 +146,8 @@
 
         <!-- Edited by Ivan Danko, 2026-11-25: plan step 1 (a) - the "Full screen" row one row
              down ( y 183 / 180 to 213 / 210 ), under the new "Saturation" slider.
-             Ð—Ð¼Ñ–Ð½ÐµÐ½Ð¾ (Ivan Danko, 2026-11-25): ÐºÑ€Ð¾Ðº 1 (Ð°) Ð¿Ð»Ð°Ð½Ñƒ - Ñ€ÑÐ´Ð¾Ðº Â«ÐŸÐ¾Ð²Ð½Ð¸Ð¹ ÐµÐºÑ€Ð°Ð½Â» Ð½Ð° Ð¾Ð´Ð¸Ð½
-             Ñ€ÑÐ´Ð¾Ðº Ð½Ð¸Ð¶Ñ‡Ðµ ( y 183 / 180 Ð½Ð° 213 / 210 ), Ð¿Ñ–Ð´ Ð½Ð¾Ð²Ð¸Ð¼ Ð¿Ð¾Ð²Ð·ÑƒÐ½ÐºÐ¾Ð¼ Â«ÐÐ°ÑÐ¸Ñ‡ÐµÐ½Ñ–ÑÑ‚ÑŒÂ». -->
+             Çì³íåíî (Ivan Danko, 2026-11-25): êðîê 1 (à) ïëàíó - ðÿäîê «Ïîâíèé åêðàí» íà îäèí
+             ðÿäîê íèæ÷å ( y 183 / 180 íà 213 / 210 ), ï³ä íîâèì ïîâçóíêîì «Íàñè÷åí³ñòü». -->
         <cap_fullscreen x="15" y="213" width="135" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">ui_mm_fullscreen</text>
         </cap_fullscreen>
@@ -159,8 +159,8 @@
 
         <!-- Written by Ivan Danko, 2026-11-18: item 9 stage F - the "Engine settings" button
              ( ui_cpu_menu.script ), above the SSS check box, never grey.
-             Ð¡Ñ‚Ð²Ð¾Ñ€ÐµÐ½Ð¾ (Ivan Danko, 2026-11-18): Ð¿ÑƒÐ½ÐºÑ‚ 9 ÐµÑ‚Ð°Ð¿ F - ÐºÐ½Ð¾Ð¿ÐºÐ° "ÐÐ°Ð»Ð°ÑˆÑ‚ÑƒÐ²Ð°Ð½Ð½Ñ Ñ€ÑƒÑˆÑ–Ñ"
-             ( ui_cpu_menu.script ), Ð½Ð°Ð´ Ð¿Ñ€Ð°Ð¿Ð¾Ñ€Ñ†ÐµÐ¼ SSS, Ð½Ñ–ÐºÐ¾Ð»Ð¸ Ð½Ðµ ÑÑ–Ñ€Ð°. -->
+             Ñòâîðåíî (Ivan Danko, 2026-11-18): ïóíêò 9 åòàï F - êíîïêà "Íàëàøòóâàííÿ ðóø³ÿ"
+             ( ui_cpu_menu.script ), íàä ïðàïîðöåì SSS, í³êîëè íå ñ³ðà. -->
         <btn_cpu x="50" y="258" width="196" height="24" stretch="1">
             <text r="170" g="170" b="170" align="c" font="letterica16">ui_cpu_button</text>
             <texture>ui_inGame2_button</texture>
@@ -170,9 +170,9 @@
         <!-- Written by Ivan Danko, 2026-11-18: item 13 "Mods" - the "Mods" button
              ( ui_mods_menu.script ), beside "Engine settings", where the button of the
              "Wind Leaves Settings" window of Weather_ATMOS stood; never grey.
-             Ð¡Ñ‚Ð²Ð¾Ñ€ÐµÐ½Ð¾ (Ivan Danko, 2026-11-18): Ð¿ÑƒÐ½ÐºÑ‚ 13 Â«ÐœÐ¾Ð´Ð¸Â» - ÐºÐ½Ð¾Ð¿ÐºÐ° Â«ÐœÐ¾Ð´Ð¸Â»
-             ( ui_mods_menu.script ), Ð¿Ð¾Ñ€ÑƒÑ‡ Ñ–Ð· "ÐÐ°Ð»Ð°ÑˆÑ‚ÑƒÐ²Ð°Ð½Ð½Ñ Ñ€ÑƒÑˆÑ–Ñ", Ð´Ðµ ÑÑ‚Ð¾ÑÐ»Ð° ÐºÐ½Ð¾Ð¿ÐºÐ° Ð²Ñ–ÐºÐ½Ð°
-             "Wind Leaves Settings" Ð°Ð´Ð´Ð¾Ð½Ð° Weather_ATMOS; Ð½Ñ–ÐºÐ¾Ð»Ð¸ Ð½Ðµ ÑÑ–Ñ€Ð°. -->
+             Ñòâîðåíî (Ivan Danko, 2026-11-18): ïóíêò 13 «Ìîäè» - êíîïêà «Ìîäè»
+             ( ui_mods_menu.script ), ïîðó÷ ³ç "Íàëàøòóâàííÿ ðóø³ÿ", äå ñòîÿëà êíîïêà â³êíà
+             "Wind Leaves Settings" àääîíà Weather_ATMOS; í³êîëè íå ñ³ðà. -->
         <btn_mods x="250" y="258" width="196" height="24" stretch="1">
             <text r="170" g="170" b="170" align="c" font="letterica16">ui_mods_button</text>
             <texture>ui_inGame2_button</texture>

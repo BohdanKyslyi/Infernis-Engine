@@ -238,13 +238,40 @@ BOOL CObjectSpace::RayQuery(collide::rq_results& dest, const collide::ray_defs& 
                             collide::rq_callback* CB, LPVOID user_data, collide::test_callback* tb,
                             CObject* ignore_object) {
     std::lock_guard<decltype(Lock)> lock(Lock);
-    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object);
+    // Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - the members are the scratch, under the lock
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - члени - це робоча пам'ять, під замком
+    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, xrc, r_temp, r_spatial);
     r_spatial.clear();
     return (_res);
 }
+// Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - RayQuery without the lock, on the caller's own scratch.
+// Several threads may run it at once ( the AI vision's tasks, xrEngine\Feel_Vision.cpp ), because: the static model
+// is only read and each caller has its own collider ( xrCDB_ray.cpp COLLIDER::ray_query keeps its results in the
+// collider ); the walk of the spatial tree holds the tree's own lock ( ISpatial_q_ray.cpp ISpatial_DB::q_ray ); a
+// skeleton's ray test holds the skeleton's lock ( xrEngine\xr_collide_form.cpp CCF_Skeleton::_RayQuery ); a shape's
+// ray test only reads. The callbacks must be safe on any thread.
+// Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - RayQuery без замка, з власною робочою пам'яттю того,
+// хто викликає. Кілька потоків можуть виконувати її одночасно ( задачі зору ШІ, xrEngine\Feel_Vision.cpp ), бо:
+// статичну модель лише читають, і кожен має власний колайдер ( xrCDB_ray.cpp COLLIDER::ray_query тримає результати в
+// колайдері ); обхід просторового дерева тримає власний замок дерева ( ISpatial_q_ray.cpp ISpatial_DB::q_ray );
+// перевірка скелета тримає замок скелета ( xrEngine\xr_collide_form.cpp CCF_Skeleton::_RayQuery ); перевірка форми
+// лише читає. Зворотні виклики мають бути безпечні в будь-якому потоці.
+BOOL CObjectSpace::RayQueryNoLock(ray_scratch& scratch, collide::rq_results& dest, const collide::ray_defs& R,
+                                  collide::rq_callback* CB, LPVOID user_data, collide::test_callback* tb,
+                                  CObject* ignore_object) {
+    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, scratch.xrc, scratch.r_temp,
+                           scratch.r_spatial);
+    scratch.r_spatial.clear();
+    return (_res);
+}
+// Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - xrc, r_temp, r_spatial below are the caller's scratch
+// ( the parameters hide the members of the same names; the body is as before )
+// Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - xrc, r_temp, r_spatial нижче - робоча пам'ять того,
+// хто викликає ( параметри ховають члени з тими самими іменами; тіло як раніше )
 BOOL CObjectSpace::_RayQuery2(collide::rq_results& r_dest, const collide::ray_defs& R,
                               collide::rq_callback* CB, LPVOID user_data,
-                              collide::test_callback* tb, CObject* ignore_object) {
+                              collide::test_callback* tb, CObject* ignore_object, xrXRC& xrc,
+                              collide::rq_results& r_temp, xr_vector<ISpatial*>& r_spatial) {
     // initialize query
     r_dest.r_clear();
     r_temp.r_clear();

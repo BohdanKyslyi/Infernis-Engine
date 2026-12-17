@@ -24,6 +24,11 @@ set(INTRUSIVE_PTR intrusive_ptr.h)
 set(KERNEL FTimer.h FTimer.cpp resource.h stdafx.h stdafx.cpp xrCore.h xrCore.cpp
            xrCore_platform.h xrCore.rc stacktrace_collector.h stacktrace_collector.cpp
            conv.h xr_writer.h JobSystem.h JobSystem.cpp xrTasks.h xrTasks.cpp
+           # Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the donor's
+           # xrSpinWait ( header only; xrParticles\particle_manager.cpp waits with it ).
+           # Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - xrSpinWait
+           # донора ( лише заголовок; ним чекає xrParticles\particle_manager.cpp ).
+           xrSpinWait.h
            ${CMAKE_CURRENT_BINARY_DIR}/../../../generated/xr_config.h)
 
 set(MATH_ _bitwise.h _color.h _compressed_normal.h _compressed_normal.cpp _cylinder.h

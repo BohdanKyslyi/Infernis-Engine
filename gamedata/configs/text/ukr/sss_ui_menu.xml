@@ -196,7 +196,7 @@
 		<text>Дальність трави</text>
 	</string>
 	<string id="ui_sss_x_grass_dist_desc">
-		<text>На якій відстані малюється трава, у метрах. Діє одразу. Найбільше значення - 152. Типове значення рушія: 152.</text>
+		<text>На якій відстані малюється трава, у метрах. Діє одразу. Найбільше значення - 250. Типове значення рушія: 152.</text>
 	</string>
 	<string id="ui_sss_x_ray_mode">
 		<text>Режим променів</text>
@@ -215,6 +215,45 @@
 	</string>
 	<string id="ui_sss_x_ray_mode_combined">
 		<text>Обидва</text>
+	</string>
+
+	<!-- The "Grass shadows" check box of the shadow cascades page - Ivan Danko, 2026-12-07 ( ui_sss_menu_data.script ) -->
+	<!-- Галочка «Тіні від трави» сторінки каскадів тіней - Ivan Danko, 2026-12-07 ( ui_sss_menu_data.script ) -->
+	<string id="ui_sss_grass_shw_enable">
+		<text>Тіні від трави</text>
+	</string>
+	<string id="ui_sss_grass_shw_enable_desc">
+		<text>Вмикає та вимикає тіні від трави. Вимкнено - трава не відкидає тіней ні від сонця, ні від ламп, а налаштування тіней від трави нижче нічого не змінюють. Діє одразу. Типове значення: увімкнено.</text>
+	</string>
+
+	<!-- The "Presets" list - Ivan Danko, 2026-12-02 ( ui_sss_menu.script, ui_sss_presets.script ) -->
+	<!-- Список «Пресети» - Ivan Danko, 2026-12-02 ( ui_sss_menu.script, ui_sss_presets.script ) -->
+	<string id="ui_sss_presets">
+		<text>Пресети</text>
+	</string>
+	<string id="ui_sss_preset_low">
+		<text>Низькі</text>
+	</string>
+	<string id="ui_sss_preset_medium">
+		<text>Середні</text>
+	</string>
+	<string id="ui_sss_preset_high">
+		<text>Високі</text>
+	</string>
+	<string id="ui_sss_preset_ultra">
+		<text>Ультра</text>
+	</string>
+	<string id="ui_sss_preset_done">
+		<text>Пресет застосовано до налаштувань якості в усіх розділах. Сила та колір ефектів не змінюються. Натисніть «Застосувати», щоб зберегти, або «Відмінити», щоб повернути попередні значення. Налаштування з * потребують перезапуску гри.</text>
+	</string>
+
+	<!-- The "Optimization and FPS" switch of the "x" page - Ivan Danko, 2026-12-10 ( ui_sss_fps_switch.script ) -->
+	<!-- Вимикач «Оптимізація та FPS» сторінки «x» - Ivan Danko, 2026-12-10 ( ui_sss_fps_switch.script ) -->
+	<string id="ui_sss_fps_switch">
+		<text>Оптимізація та FPS</text>
+	</string>
+	<string id="ui_sss_fps_switch_desc">
+		<text>Не вимикати, лише для тестів. Вмикає та вимикає разом усі наші функції підвищення FPS: систему відсікання, траву на GPU, економію в світлі й тінях ламп, частинки й завдання на всіх ядрах. Вимкнено - рушій працює так, як до цих функцій, для порівняння «до / після». Діє одразу. Якщо збереження завантажили з вимкненим прапорцем, трава на GPU запрацює після повторного завантаження збереження. Типове значення: увімкнено.</text>
 	</string>
 
 </string_table>
