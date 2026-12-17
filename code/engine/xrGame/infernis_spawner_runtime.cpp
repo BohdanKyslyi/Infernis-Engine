@@ -216,13 +216,9 @@ void on_game_start() {
     // The previous map registry may already be gone: never dereference its marker.
     anchor_marker = nullptr; current_actor = nullptr; state = State{};
     last_info.clear(); zones.clear(); last_tick = last_restrictors = report_until = 0;
-    active = false;
-    string_path path;
-    if (FS.exist(path, "$game_config$", "infernis_engine\\spawner_runtime.ltx")) {
-        CInifile settings(path);
-        active = settings.section_exist("spawner_runtime") &&
-            settings.line_exist("spawner_runtime", "enabled") && settings.r_bool("spawner_runtime", "enabled");
-    }
+    // engine_external.ltx and its modular overrides are already loaded into pSettings.
+    active = pSettings && READ_IF_EXISTS(pSettings, r_bool, "spawner_runtime", "enabled", false);
+    Msg("* [infernis_spawner] Runtime %s ([spawner_runtime] enabled)", active ? "enabled" : "disabled");
 }
 
 void on_actor_spawn(CActor& actor) {

@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "infernis_spawner_world.h"
+#include "infernis_spawner_catalog_filter.h"
 #include "infernis_spawner_service_rules.h"
 #include "object_factory.h"
 #include "Actor.h"
@@ -161,8 +162,10 @@ int get_world_catalog(lua_State* L) {
         return luaL_error(L, "infernis_spawner.get_world_catalog: unknown category '%s'", category_name);
     struct Entry { xr_string section, name; };
     xr_vector<Entry> entries;
+    const bool active_mp_sections = catalog_active_mp_sections();
     if (pSettings) for (const CInifile::Sect* item : pSettings->sections()) {
         LPCSTR section = item->Name.c_str();
+        if (!catalog_section_allowed(*pSettings, section, active_mp_sections)) continue;
         if (valid_world_section(section, requested)) entries.push_back({section, display_name(section)});
     }
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {

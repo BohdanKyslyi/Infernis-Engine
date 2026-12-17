@@ -1657,6 +1657,7 @@ set(AI_ASCRIPT ../xrServerEntities/script_export_macroses.h
                ssfx_script_bridge.cpp
                infernis_spawner_catalog.h
                infernis_spawner_catalog_rules.h
+               infernis_spawner_catalog_filter.h
                infernis_spawner_catalog.cpp
                infernis_spawner_service.h
                infernis_spawner_service_rules.h
