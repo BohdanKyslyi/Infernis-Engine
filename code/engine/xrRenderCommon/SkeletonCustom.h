@@ -282,6 +282,13 @@ public:
     virtual UpdateCallback GetUpdateCallback() { return Update_Callback; }
     virtual void* GetUpdateCallbackParam() { return Update_Callback_Param; }
 
+    // Written by Ivan Danko, 2026-12-17: this skeleton's bone lock for the game code off the main thread
+    // ( IKinematics::mt_bones_lock, SkeletonRigid.cpp )
+    // Створено (Ivan Danko, 2026-12-17): замок кісток цього скелета для коду гри поза головним потоком
+    // ( IKinematics::mt_bones_lock, SkeletonRigid.cpp )
+    virtual bool mt_bones_lock();
+    virtual void mt_bones_unlock();
+
 // debug
 #ifdef DEBUG
     void DebugRender(Fmatrix& XFORM);

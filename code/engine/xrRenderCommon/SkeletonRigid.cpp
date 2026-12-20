@@ -67,6 +67,9 @@ std::atomic<u32> r4_mtb_skip_n(0);       // the calls skipped on a busy lock ( a
 // Створено (Ivan Danko, 2026-12-16): виправлення кроку 1.1 ( Bone_GetAnimPos нижче ) - його рядок журналу пишеться
 // один раз
 std::atomic<bool> r4_mtb_chain_told(false);
+// Written by Ivan Danko, 2026-12-17: mt_bones_lock ( below ) writes its log line once
+// Створено (Ivan Danko, 2026-12-17): mt_bones_lock ( нижче ) пише свій рядок журналу один раз
+std::atomic<bool> r4_mtb_lock_told(false);
 
 // the numbers of CRandom::randI( max ) ( xrCore\_random.h ), from this thread's own seed
 int r4_mtb_randI(int max) {
@@ -82,6 +85,45 @@ struct r4_mtb_held {
     ~r4_mtb_held() { --r4_mtb_depth; }
     r4_mtb_held(const r4_mtb_held&) = delete;
     r4_mtb_held& operator=(const r4_mtb_held&) = delete;
+};
+
+// Written by Ivan Danko, 2026-12-17: a skeleton's locks in the order of CalculateBones ( with "r__mt_bones 0" the one
+// lock of all skeletons, then the skeleton's own lock ). A thread that holds no skeleton lock waits for them and fixes
+// its "r__mt_bones" mode ( r4_mtb_mt ); a thread that holds one only tries the skeleton's own lock ( the one lock is
+// then held already, or not needed ). Bone_GetAnimPos and mt_bones_lock take them so. Before, Bone_GetAnimPos took
+// only the skeleton's own lock: with "r__mt_bones 0" a CalculateBones inside it ( a bone callback ) would wait for the
+// one lock while holding the skeleton's lock, the reverse order of CalculateBones ( the review of 2026-12-16 ).
+// Створено (Ivan Danko, 2026-12-17): замки скелета в порядку CalculateBones ( з "r__mt_bones 0" спершу один замок
+// усіх скелетів, потім власний замок скелета ). Потік, що не тримає жодного замка скелета, чекає на них і фіксує свій
+// режим "r__mt_bones" ( r4_mtb_mt ); потік, що тримає замок, лише пробує власний замок скелета ( один замок тоді вже
+// утримується або не потрібен ). Так їх беруть Bone_GetAnimPos і mt_bones_lock. Раніше Bone_GetAnimPos брав лише
+// власний замок скелета: з "r__mt_bones 0" CalculateBones усередині ( зворотний виклик кістки ) чекав би на один
+// замок, тримаючи замок скелета, - зворотний порядок до CalculateBones ( перевірка 2026-12-16 ).
+struct r4_mtb_enter {
+    std::recursive_mutex& own;
+    const bool outer;  // this thread held no skeleton lock
+    const bool locked; // the locks are taken
+    explicit r4_mtb_enter(std::recursive_mutex& lock) : own(lock), outer(!r4_mtb_depth), locked(take(lock, outer)) {}
+    ~r4_mtb_enter() {
+        if (locked)
+            give(own, outer);
+    }
+    static bool take(std::recursive_mutex& lock, bool outer) {
+        if (!outer)
+            return lock.try_lock();
+        r4_mtb_mt = ps_r__mt_bones != 0;
+        if (!r4_mtb_mt)
+            UCalc_Mutex.lock();
+        lock.lock();
+        return true;
+    }
+    static void give(std::recursive_mutex& lock, bool outer) {
+        lock.unlock();
+        if (outer && !r4_mtb_mt)
+            UCalc_Mutex.unlock();
+    }
+    r4_mtb_enter(const r4_mtb_enter&) = delete;
+    r4_mtb_enter& operator=(const r4_mtb_enter&) = delete;
 };
 
 // this thread calculates for the bones phase while the object lives
@@ -409,17 +451,24 @@ void CKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8 mask_channel, bool ig
     // зроблений, поки його потік тримає замок скелета, лише пробує замок ( потік, що тримає замок, ніколи не чекає
     // на інший ): зайнятий замок = ланцюг без зворотних викликів ( вони можуть вказувати в інший потік ), один рядок
     // журналу за сесію.
-    std::unique_lock<std::recursive_mutex> r4_own(r4_mtb_lock, std::defer_lock);
-    if (!r4_mtb_depth) {
-        r4_own.lock();
-        r4_mtb_mt = ps_r__mt_bones != 0;
-    } else if (!r4_own.try_lock()) {
+    // Edited by Ivan Danko, 2026-12-17: the locks in the order of CalculateBones ( r4_mtb_enter above )
+    // Змінено (Ivan Danko, 2026-12-17): замки в порядку CalculateBones ( r4_mtb_enter вище )
+    const r4_mtb_enter r4_own(r4_mtb_lock);
+    if (!r4_own.locked) {
         ignore_callbacks = true;
         if (!r4_mtb_chain_told.exchange(true, std::memory_order_relaxed))
             Msg("! Bones ( the step 1.1 fix ): a bone chain met a busy skeleton lock inside another skeleton's lock "
                 "and was read without its callbacks ( Bone_GetAnimPos )");
     }
     const r4_mtb_held r4_held; // the calls inside only try a skeleton's lock
+#else
+    // Written by Ivan Danko, 2026-12-17: the step 1.1 fix for R1-R3 - the chain is read under the one lock of all
+    // skeletons, which CalculateBones holds ( see the R4 text above: the crash of 2026-12-16 near Yanov ). Ported from
+    // Monolith MT ( author themrdemonized; Layers\xrRender\SkeletonRigid.cpp:181, its skeleton lock here ).
+    // Створено (Ivan Danko, 2026-12-17): виправлення кроку 1.1 для R1-R3 - ланцюг читається під одним замком усіх
+    // скелетів, який тримає CalculateBones ( див. текст R4 вище: виліт 2026-12-16 біля Янова ). Перенесено з Monolith
+    // MT ( автор themrdemonized; Layers\xrRender\SkeletonRigid.cpp:181, тут його замок скелета ).
+    std::lock_guard<std::recursive_mutex> lock(UCalc_Mutex);
 #endif
     CBoneInstance bi = LL_GetBoneInstance(id);
     BoneChain_Calculate(&LL_GetData(id), bi, mask_channel, ignore_callbacks);
@@ -427,6 +476,37 @@ void CKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8 mask_channel, bool ig
     R_ASSERT(xr::valid(bi.mTransform));
 #endif
     pos.set(bi.mTransform);
+}
+
+// Written by Ivan Danko, 2026-12-17: this skeleton's bone lock for the game code off the main thread ( Kinematics.h
+// IKinematics::mt_bones_lock ). R4: the locks of CalculateBones in its order ( r4_mtb_enter ), and the thread counts
+// the lock as held ( r4_mtb_depth: the calls inside only try a skeleton's lock ). R1-R3: the one lock of all
+// skeletons.
+// Створено (Ivan Danko, 2026-12-17): замок кісток цього скелета для коду гри поза головним потоком ( Kinematics.h
+// IKinematics::mt_bones_lock ). R4: замки CalculateBones у його порядку ( r4_mtb_enter ), і потік вважає замок
+// утримуваним ( r4_mtb_depth: виклики всередині лише пробують замок скелета ). R1-R3: один замок усіх скелетів.
+bool CKinematics::mt_bones_lock() {
+#if RENDER == R_R4
+    if (!r4_mtb_enter::take(r4_mtb_lock, !r4_mtb_depth)) {
+        if (!r4_mtb_lock_told.exchange(true, std::memory_order_relaxed))
+            Msg("! Bones ( mt_bones_lock ): a skeleton lock was busy inside another skeleton's lock; the game code went "
+                "on without it");
+        return false;
+    }
+    ++r4_mtb_depth;
+#else
+    UCalc_Mutex.lock();
+#endif
+    return true;
+}
+
+void CKinematics::mt_bones_unlock() {
+#if RENDER == R_R4
+    --r4_mtb_depth;
+    r4_mtb_enter::give(r4_mtb_lock, !r4_mtb_depth);
+#else
+    UCalc_Mutex.unlock();
+#endif
 }
 
 void CKinematics::Bone_Calculate(CBoneData* bd, Fmatrix* parent) {

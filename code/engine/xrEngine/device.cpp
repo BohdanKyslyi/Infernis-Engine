@@ -1593,6 +1593,11 @@ void CRenderDevice::on_idle() {
     // Створено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" - звідси другий потік працює поруч із рендером
     // ( xrSheduler.cpp: кістки перевірок променем, час рендера )
     Engine.Sheduler.mt_WindowOpen();
+    // Written by Ivan Danko, 2026-12-17: the deferred delete of a light ( Render.h resptrcode_light ) - from here a light
+    // let go is kept until the join below
+    // Створено (Ivan Danko, 2026-12-17): відкладене видалення світла ( Render.h resptrcode_light ) - звідси відпущене
+    // світло зберігається до приєднання нижче
+    resptrcode_light::mt_window(true);
     mt_csLeave.lock();
     mt_csEnter.unlock();
     Sleep(0);
@@ -1642,6 +1647,11 @@ void CRenderDevice::on_idle() {
     // Written by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" - the secondary thread is joined ( xrSheduler.cpp )
     // Створено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" - другий потік приєднано ( xrSheduler.cpp )
     Engine.Sheduler.mt_WindowClose();
+    // Written by Ivan Danko, 2026-12-17: the deferred delete of a light ( Render.h resptrcode_light ) - the secondary
+    // thread is joined: the lights let go in the window are deleted here
+    // Створено (Ivan Danko, 2026-12-17): відкладене видалення світла ( Render.h resptrcode_light ) - другий потік
+    // приєднано: світло, відпущене у вікні, видаляється тут
+    resptrcode_light::mt_window(false);
     mt_csLeave.unlock();
 
     // Ensure, that second thread gets chance to execute anyway
@@ -1674,7 +1684,11 @@ void CRenderDevice::on_idle() {
     if (mt_compact_pending) {
         mt_compact_pending = false;
         Memory.mem_compact();
-        Msg("* MEMORY USAGE: %d K", Memory.mem_usage() / 1024);
+        // Edited by Ivan Danko, 2026-12-18: the heap check here is off, as in Monolith MT ( device.cpp:148 ): the
+        // same heap walk as before the main loop ( x_ray.cpp Startup() ), only for this log line.
+        // Змінено (Ivan Danko, 2026-12-18): перевірку купи тут вимкнено, як у Monolith MT ( device.cpp:148 ): той
+        // самий обхід купи, що й перед головним циклом ( x_ray.cpp Startup() ), лише для цього рядка логу.
+        //Msg("* MEMORY USAGE: %d K", Memory.mem_usage() / 1024);
     }
 
     frame_stat_end_frame(); // item 9 stage A: frame measurement

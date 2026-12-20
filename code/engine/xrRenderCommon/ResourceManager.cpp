@@ -205,6 +205,23 @@ Shader* CResourceManager::Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_co
 #else 
 #ifndef _EDITOR
     if (_lua_HasShader(s_shader)) return _lua_Create(s_shader, s_textures);
+    // Written by Ivan Danko, 2026-12-17: a shader missing from the library ( the weapon models of the Gunslinger
+    // addon use "models\lenses", which no library has ) no longer stops the game on R1 / R2: a line in the log and the
+    // stub shader, as the DX10 / DX11 branch above does ( stock code; Monolith MT keeps the stop for DX9 ). If this
+    // library has no stub_default, the shader of the stock models "models\model_pn" is used ( the actor legs load it
+    // on R2 ); if it has none either, the stop stays, as before.
+    // Створено (Ivan Danko, 2026-12-17): шейдер, якого немає в бібліотеці ( моделі зброї аддона Gunslinger беруть
+    // "models\lenses", якого немає в жодній бібліотеці ), більше не зупиняє гру на R1 / R2: рядок у журналі й
+    // шейдер-заглушка, як у гілці DX10 / DX11 вище ( стоковий код; Monolith MT для DX9 лишає зупинку ). Якщо в цій
+    // бібліотеці немає stub_default, береться шейдер стокових моделей "models\model_pn" ( його вантажать ноги актора
+    // на R2 ); якщо немає й його - зупинка лишається, як раніше.
+    if (s_shader && s_shader[0] && !_FindBlender(s_shader)) {
+        Msg("DX9: Shader '%s' not found in library.", s_shader);
+        if (_lua_HasShader("stub_default"))
+            return _lua_Create("stub_default", s_textures);
+        if (_lua_HasShader("models\\model_pn") || _FindBlender("models\\model_pn"))
+            return Create("models\\model_pn", s_textures, s_constants, s_matrices);
+    }
 #endif
     return _cpp_Create(s_shader, s_textures, s_constants, s_matrices);
 #endif 

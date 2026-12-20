@@ -205,6 +205,16 @@ void cpu_core_mode_apply();     // xr_ioc_cmd.cpp ( item 9 stage A )
 void Startup() {
     InitSound1();
     execUserScript();
+    // Written by Ivan Danko, 2026-12-18: the whole profile has run its renderer line again - with SSS the session
+    // stays on DX11 ( ssfx_profile_renderer, xr_ioc_cmd.cpp ), as before Engine.External.Initialize. Without it a
+    // renderer line of user_sss.ltx below DX11 ( renderer_r2 ) cleared r2_advanced_pp after the R4 render was loaded:
+    // no rt_Generic_2, and phase_ssfx_volumetric_blur crashed on its clear ( the crash of 2026-12-18 05:13 ).
+    // Створено (Ivan Danko, 2026-12-18): увесь профіль ще раз виконав рядок рендера - з SSS сесія лишається на DX11
+    // ( ssfx_profile_renderer, xr_ioc_cmd.cpp ), як і до Engine.External.Initialize. Без цього рядок рендера
+    // user_sss.ltx нижче DX11 ( renderer_r2 ) скидав r2_advanced_pp після завантаження рендера R4: rt_Generic_2
+    // не створювався, і phase_ssfx_volumetric_blur падав на його очищенні ( виліт 2026-12-18 05:13 ).
+    if (!strstr(Core.Params, "-r2"))
+        ssfx_profile_renderer(); // Screen Space Shaders: with SSS, DX11
     // Item 9 stage A: the CPU core mode of the profile, also for a profile without the line
     // ( cpu_core_mode, xr_ioc_cmd.cpp ).
     cpu_core_mode_apply();
@@ -251,7 +261,15 @@ void Startup() {
     logoWindow = NULL;
 
     // Main cycle
-    Memory.mem_usage();
+    // Edited by Ivan Danko, 2026-12-18: the heap check before the main loop is off, as in Monolith MT
+    // ( x_ray.cpp:673 ). _heapwalk does not lock the heap ( UCRT heapwalk.cpp ): when another thread changes the
+    // heap during the walk, it returns _HEAPBADNODE and mem_usage_impl stops the game ( FATAL "bad node in heap",
+    // the start of 2026-12-18 06:50 ). The result of this call was not used.
+    // Змінено (Ivan Danko, 2026-12-18): перевірку купи перед головним циклом вимкнено, як у Monolith MT
+    // ( x_ray.cpp:673 ). _heapwalk не блокує купу ( UCRT heapwalk.cpp ): коли інший потік змінює купу під час
+    // обходу, вона повертає _HEAPBADNODE, і mem_usage_impl зупиняє гру ( FATAL "bad node in heap", запуск
+    // 2026-12-18 06:50 ). Результат цього виклику не використовувався.
+    //Memory.mem_usage();
     Device.Run();
 
     g_discord.Shutdown();
@@ -966,7 +984,11 @@ void CApplication::LoadStage() {
     VERIFY(ll_dwReference);
     Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
     phase_timer.Start();
-    Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
+    // Edited by Ivan Danko, 2026-12-18: the heap check of each load stage is off, as in Monolith MT
+    // ( x_ray.cpp:1618 ): the same heap walk as before the main loop ( Startup() ), only for this log line.
+    // Змінено (Ivan Danko, 2026-12-18): перевірку купи на кожному етапі завантаження вимкнено, як у Monolith MT
+    // ( x_ray.cpp:1618 ): той самий обхід купи, що й перед головним циклом ( Startup() ), лише для цього рядка логу.
+    //Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
 
     if (g_pGamePersistent->GameType() == 1 && strstr(Core.Params, "alife"))
         max_load_stage = 17;

@@ -1241,6 +1241,19 @@ void CScriptGameObject::force_bone_look_obj(LPCSTR bone_name, CScriptGameObject*
     u16 bone_id = K->LL_BoneID(bone_name);
     if (bone_id == BI_NONE) return;
 
+    // Written by Ivan Danko, 2026-12-17: step (a) of the plan of 2026-12-16 ( the review of 2026-12-16 ) - a script
+    // can call this on the secondary thread ( "mt_scheduler" 1 / 2: an object's scheduled update ) while the main
+    // thread calculates this skeleton's bones and runs its bone callbacks. The old param is deleted and the callback is
+    // changed under the skeleton's bone lock ( IKinematics::mt_bones_lock ), so the calculation never runs a deleted
+    // param. The same in force_bone_look_pos and restore_bone_look below. In Monolith MT the game code takes no lock
+    // for these writes.
+    // Створено (Ivan Danko, 2026-12-17): крок (a) плану від 2026-12-16 ( перевірка 2026-12-16 ) - скрипт може
+    // викликати це в другому потоці ( "mt_scheduler" 1 / 2: оновлення об'єкта за розкладом ), поки головний потік
+    // рахує кістки цього скелета й викликає їхні зворотні виклики. Старий параметр видаляється, а зворотний виклик
+    // змінюється під замком кісток скелета ( IKinematics::mt_bones_lock ), тож розрахунок ніколи не бере видалений
+    // параметр. Так само в force_bone_look_pos і restore_bone_look нижче. У Monolith MT код гри не бере замка для цих
+    // записів.
+    const mt_bones_scope bones_lock(K);
     CBoneInstance& B = K->LL_GetBoneInstance(bone_id);
     if (B.callback_param()) {
         SBoneLookTarget* old_data = (SBoneLookTarget*)B.callback_param();
@@ -1261,6 +1274,9 @@ void CScriptGameObject::force_bone_look_pos(LPCSTR bone_name, Fvector pos) {
     u16 bone_id = K->LL_BoneID(bone_name);
     if (bone_id == BI_NONE) return;
 
+    // Written by Ivan Danko, 2026-12-17: the skeleton's bone lock, as in force_bone_look_obj above
+    // Створено (Ivan Danko, 2026-12-17): замок кісток скелета, як у force_bone_look_obj вище
+    const mt_bones_scope bones_lock(K);
     CBoneInstance& B = K->LL_GetBoneInstance(bone_id);
     if (B.callback_param()) {
         SBoneLookTarget* old_data = (SBoneLookTarget*)B.callback_param();
@@ -1282,6 +1298,9 @@ void CScriptGameObject::restore_bone_look(LPCSTR bone_name) {
     u16 bone_id = K->LL_BoneID(bone_name);
     if (bone_id == BI_NONE) return;
 
+    // Written by Ivan Danko, 2026-12-17: the skeleton's bone lock, as in force_bone_look_obj above
+    // Створено (Ivan Danko, 2026-12-17): замок кісток скелета, як у force_bone_look_obj вище
+    const mt_bones_scope bones_lock(K);
     CBoneInstance& B = K->LL_GetBoneInstance(bone_id);
     if (B.callback_param()) {
         SBoneLookTarget* data = (SBoneLookTarget*)B.callback_param();
