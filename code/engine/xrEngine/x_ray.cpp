@@ -22,6 +22,9 @@
 #include "ssfx_console_vars.h"
 #include "../xrcdb/ispatial.h"
 #include "Text_Console.h"
+// Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the frame parts
+// Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - частини кадру
+#include "frame_parts.h"
 #include <process.h>
 #include <locale.h>
 
@@ -88,7 +91,13 @@ struct _SoundProcessor : public pureFrame {
         // Msg							("------------- sound: %d
         // [%3.2f,%3.2f,%3.2f]",u32(Device.dwFrame),VPUSH(Device.vCameraPosition));
         Device.Statistic->Sound.Begin();
+        // Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the sound as a part ( the
+        // secondary thread's when the sound runs there )
+        // Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - звук як частина ( другого
+        // потоку, коли звук працює там )
+        const u64 fp_sound = frame_part_begin();
         ::Sound->update(Device.vCameraPosition, Device.vCameraDirection, Device.vCameraTop);
+        frame_part_end(FP_SOUND, fp_sound);
         Device.Statistic->Sound.End();
     }
 } SoundProcessor;
@@ -191,10 +200,24 @@ void execUserScript() {
 }
 
 extern int g_current_renderer; // EngineAPI.cpp
+void cpu_core_mode_apply();     // xr_ioc_cmd.cpp ( item 9 stage A )
 
 void Startup() {
     InitSound1();
     execUserScript();
+    // Written by Ivan Danko, 2026-12-18: the whole profile has run its renderer line again - with SSS the session
+    // stays on DX11 ( ssfx_profile_renderer, xr_ioc_cmd.cpp ), as before Engine.External.Initialize. Without it a
+    // renderer line of user_sss.ltx below DX11 ( renderer_r2 ) cleared r2_advanced_pp after the R4 render was loaded:
+    // no rt_Generic_2, and phase_ssfx_volumetric_blur crashed on its clear ( the crash of 2026-12-18 05:13 ).
+    // Створено (Ivan Danko, 2026-12-18): увесь профіль ще раз виконав рядок рендера - з SSS сесія лишається на DX11
+    // ( ssfx_profile_renderer, xr_ioc_cmd.cpp ), як і до Engine.External.Initialize. Без цього рядок рендера
+    // user_sss.ltx нижче DX11 ( renderer_r2 ) скидав r2_advanced_pp після завантаження рендера R4: rt_Generic_2
+    // не створювався, і phase_ssfx_volumetric_blur падав на його очищенні ( виліт 2026-12-18 05:13 ).
+    if (!strstr(Core.Params, "-r2"))
+        ssfx_profile_renderer(); // Screen Space Shaders: with SSS, DX11
+    // Item 9 stage A: the CPU core mode of the profile, also for a profile without the line
+    // ( cpu_core_mode, xr_ioc_cmd.cpp ).
+    cpu_core_mode_apply();
     // Infernis PBR: user.ltx is in, no shader is built yet - this is what the session runs with.
     pbr_settings_user_config_loaded();
     // And the SSS switch the session runs with.
@@ -204,6 +227,9 @@ void Startup() {
     // Engine.External.Initialize before Startup ). Nothing has read their files yet: the weathers,
     // their sounds and skies are loaded from here on.
     FS.ssfx_addons(ssfx_session_enable && g_current_renderer == 4);
+    // Weather_ATMOS put in or taken out since the last start: the SSS settings follow, once
+    // ( ssfx_atmos_switch, xr_ioc_cmd.cpp ). The pack is mounted by now, and so is its list.
+    ssfx_atmos_switch();
     InitSound2();
 
     // ...command line for auto start
@@ -235,7 +261,15 @@ void Startup() {
     logoWindow = NULL;
 
     // Main cycle
-    Memory.mem_usage();
+    // Edited by Ivan Danko, 2026-12-18: the heap check before the main loop is off, as in Monolith MT
+    // ( x_ray.cpp:673 ). _heapwalk does not lock the heap ( UCRT heapwalk.cpp ): when another thread changes the
+    // heap during the walk, it returns _HEAPBADNODE and mem_usage_impl stops the game ( FATAL "bad node in heap",
+    // the start of 2026-12-18 06:50 ). The result of this call was not used.
+    // Змінено (Ivan Danko, 2026-12-18): перевірку купи перед головним циклом вимкнено, як у Monolith MT
+    // ( x_ray.cpp:673 ). _heapwalk не блокує купу ( UCRT heapwalk.cpp ): коли інший потік змінює купу під час
+    // обходу, вона повертає _HEAPBADNODE, і mem_usage_impl зупиняє гру ( FATAL "bad node in heap", запуск
+    // 2026-12-18 06:50 ). Результат цього виклику не використовувався.
+    //Memory.mem_usage();
     Device.Run();
 
     g_discord.Shutdown();
@@ -555,7 +589,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
     }
 #endif
 
-    SetThreadAffinityMask(GetCurrentThread(), 1);
+    // Item 9 stage A: no pin to logical CPU 0 any more ( Monolith pins nothing ). The CPUs the game
+    // runs on are set by cpu_core_mode ( CPU::ApplyCoreMode, xrCore\_math.cpp ) from Startup().
+    // SetThreadAffinityMask(GetCurrentThread(), 1);
 
     // Title window
     logoWindow =
@@ -701,35 +737,18 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLi
     return (0);
 }
 
-LPCSTR _GetFontTexName(LPCSTR section) {
-    static const char* tex_names[] = { "texture800", "texture", "texture1600" };
-    int def_idx = 1; // default 1024x768
-    int idx = def_idx;
-
-#if 0
-	u32 w = Device.dwWidth;
-
-	if(w<=800)		idx = 0;
-	else if(w<=1280)idx = 1;
-	else 			idx = 2;
-#else
-    u32 h = Device.dwHeight;
-
-    if (h <= 600)
-        idx = 0;
-    else if (h < 1024)
-        idx = 1;
-    else
-        idx = 2;
-#endif
-
-    while (idx >= 0) {
-        if (pSettings->line_exist(section, tex_names[idx]))
-            return pSettings->r_string(section, tex_names[idx]);
-        --idx;
-    }
-    return pSettings->r_string(section, tex_names[def_idx]);
-}
+// Edited by Ivan Danko, 2026-12-03: the font atlas by the screen height, ported from Monolith 2026.9.12
+// ( src\xrEngine\x_ray.cpp:1311 ): GetFontTextureName( ) ( xrEngine\GameFont.cpp ) replaces the stock choice of
+// texture800 / texture / texture1600 by Device.dwHeight ( <= 600 / < 1024 / else ), which gave 1080p, 2K and
+// 4K the same atlas. Declared here, not in GameFont.h as in Monolith: GameFont.h is in the precompiled header
+// of xrGame ( xrGame\StdAfx.h:42 ), a change there rebuilds all of xrGame.
+// Змінено (Ivan Danko, 2026-12-03): атлас шрифту за висотою екрана, перенесено з Monolith 2026.9.12
+// ( src\xrEngine\x_ray.cpp:1311 ): GetFontTextureName( ) ( xrEngine\GameFont.cpp ) замінює стоковий вибір
+// texture800 / texture / texture1600 за Device.dwHeight ( <= 600 / < 1024 / інакше ), який давав 1080p, 2K і
+// 4K той самий атлас. Оголошено тут, а не в GameFont.h, як у Monolith: GameFont.h входить до
+// передкомпільованого заголовка xrGame ( xrGame\StdAfx.h:42 ), його зміна перебудовує весь xrGame.
+ENGINE_API LPCSTR GetFontTextureName(LPCSTR section);
+LPCSTR _GetFontTexName(LPCSTR section) { return GetFontTextureName(section); }
 
 void _InitializeFont(CGameFont*& F, LPCSTR section, u32 flags) {
     LPCSTR font_tex_name = _GetFontTexName(section);
@@ -893,6 +912,9 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2) {
 
 static CTimer phase_timer;
 extern ENGINE_API BOOL g_appLoaded = FALSE;
+// Written by Ivan Danko, 2026-11-18: item 9 stage F - "Test mode" ( xr_ioc_cmd.cpp )
+// Створено (Ivan Danko, 2026-11-18): пункт 9 етап F - "Режим тесту" ( xr_ioc_cmd.cpp )
+extern ENGINE_API int ps_cpu_test_mode;
 
 void CApplication::LoadBegin() {
     ll_dwReference++;
@@ -914,6 +936,17 @@ void CApplication::LoadEnd() {
         Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
         Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
         Console->Execute("stat_memory");
+        // Edited by Ivan Danko, 2026-11-18: item 9 stage F - "Test mode" ( "cpu_test_mode 1" ) writes the
+        // shader build line after each level load ( "r__shader_build_stats": DX11 only, the command is
+        // there only with that renderer )
+        // Змінено (Ivan Danko, 2026-11-18): пункт 9 етап F - "Режим тесту" ( "cpu_test_mode 1" ) пише
+        // рядок збирання шейдерів після кожного завантаження рівня ( "r__shader_build_stats": лише DX11,
+        // команда є тільки з цим рендером )
+        if (ps_cpu_test_mode) {
+            IConsole_Command* shader_stats = Console->GetCommand("r__shader_build_stats");
+            if (shader_stats)
+                shader_stats->Execute("");
+        }
         g_appLoaded = TRUE;
         //		DUMP_PHASE;
     }
@@ -951,7 +984,11 @@ void CApplication::LoadStage() {
     VERIFY(ll_dwReference);
     Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
     phase_timer.Start();
-    Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
+    // Edited by Ivan Danko, 2026-12-18: the heap check of each load stage is off, as in Monolith MT
+    // ( x_ray.cpp:1618 ): the same heap walk as before the main loop ( Startup() ), only for this log line.
+    // Змінено (Ivan Danko, 2026-12-18): перевірку купи на кожному етапі завантаження вимкнено, як у Monolith MT
+    // ( x_ray.cpp:1618 ): той самий обхід купи, що й перед головним циклом ( Startup() ), лише для цього рядка логу.
+    //Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
 
     if (g_pGamePersistent->GameType() == 1 && strstr(Core.Params, "alife"))
         max_load_stage = 17;
@@ -967,8 +1004,16 @@ void CApplication::OnFrame() {
     Engine.Event.OnFrame();
     g_SpatialSpace->update();
     g_SpatialSpacePhysic->update();
-    if (g_pGameLevel)
+    if (g_pGameLevel) {
+        // Written by Ivan Danko, 2026-12-11: night plan step 1.4 ruler - the time of the sound events dispatch ( the
+        // objects' feel_sound_new ): the Crowd C-6 block FC6_SOUND_EVENTS; nothing is measured while
+        // "cpu_frame_stats" is off
+        // Створено (Ivan Danko, 2026-12-11): замір кроку 1.4 нічного плану - час роздачі звукових подій
+        // ( feel_sound_new об'єктів ): блок Crowd C-6 FC6_SOUND_EVENTS; поки "cpu_frame_stats" вимкнено, нічого не
+        // вимірюється
+        frame_c6_scope c6_sound_events(FC6_SOUND_EVENTS);
         g_pGameLevel->SoundEvent_Dispatch();
+    }
 }
 
 void CApplication::Level_Append(LPCSTR folder) {

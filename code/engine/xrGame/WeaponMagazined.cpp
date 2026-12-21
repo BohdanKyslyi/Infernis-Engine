@@ -144,7 +144,7 @@ void CWeaponMagazined::Load(LPCSTR section) {
 
     m_sSndShotCurrent = "sndShot";
 
-    //Г§ГўГіГЄГЁ ГЁ ГЇГ Г°ГІГЁГЄГ«Г» ГЈГ«ГіГёГЁГІГҐГ«Гї, ГҐГ±Г«ГЁГІ ГІГ ГЄГ®Г© ГҐГ±ГІГј
+    //звуки и партиклы глушителя, еслит такой есть
     if (m_eSilencerStatus == ALife::eAddonAttachable ||
         m_eSilencerStatus == ALife::eAddonPermanent) {
         if (pSettings->line_exist(section, "silencer_smoke_particles"))
@@ -882,7 +882,7 @@ int CWeaponMagazined::GetAmmoMagSize() const {
 void CWeaponMagazined::ReloadMagazine() {
     m_BriefInfo_CalcFrame = 0;
 
-    //ГіГ±ГІГ°Г Г­ГЁГІГј Г®Г±ГҐГ·ГЄГі ГЇГ°ГЁ ГЇГҐГ°ГҐГ§Г Г°ГїГ¤ГЄГҐ
+    //устранить осечку при перезарядке
     if (IsMisfire())
         bMisfire = false;
 
@@ -913,12 +913,12 @@ void CWeaponMagazined::ReloadMagazine() {
         if (!tmp_sect_name)
             return;
 
-        //ГЇГ®ГЇГ»ГІГ ГІГјГ±Гї Г­Г Г©ГІГЁ Гў ГЁГ­ГўГҐГ­ГІГ Г°ГҐ ГЇГ ГІГ°Г®Г­Г» ГІГҐГЄГіГ№ГҐГЈГ® ГІГЁГЇГ 
+        //попытаться найти в инвентаре патроны текущего типа
         m_pCurrentAmmo = smart_cast<CWeaponAmmo*>(m_pInventory->GetAny(tmp_sect_name));
 
         if (!m_pCurrentAmmo && !m_bLockType) {
             for (u8 i = 0; i < u8(m_ammoTypes.size()); ++i) {
-                //ГЇГ°Г®ГўГҐГ°ГЁГІГј ГЇГ ГІГ°Г®Г­Г» ГўГ±ГҐГµ ГЇГ®Г¤ГµГ®Г¤ГїГ№ГЁГµ ГІГЁГЇГ®Гў
+                //проверить патроны всех подходящих типов
                 m_pCurrentAmmo =
                     smart_cast<CWeaponAmmo*>(m_pInventory->GetAny(m_ammoTypes[i].c_str()));
                 if (m_pCurrentAmmo) {
@@ -929,11 +929,11 @@ void CWeaponMagazined::ReloadMagazine() {
         }
     }
 
-    //Г­ГҐГІ ГЇГ ГІГ°Г®Г­Г®Гў Г¤Г«Гї ГЇГҐГ°ГҐГ§Г Г°ГїГ¤ГЄГЁ
+    //нет патронов для перезарядки
     if (!m_pCurrentAmmo && !unlimited_ammo())
         return;
 
-    //Г°Г Г§Г°ГїГ¤ГЁГІГј Г¬Г ГЈГ Г§ГЁГ­, ГҐГ±Г«ГЁ Г§Г ГЈГ°ГіГ¦Г ГҐГ¬ ГЇГ ГІГ°Г®Г­Г Г¬ГЁ Г¤Г°ГіГЈГ®ГЈГ® ГІГЁГЇГ 
+    //разрядить магазин, если загружаем патронами другого типа
     // Capture whether a round was chambered before an ammo-type change unloads
     // the old magazine. Recursive refills keep the same target capacity.
     if (!m_bLockType)
@@ -960,7 +960,7 @@ void CWeaponMagazined::ReloadMagazine() {
 
     VERIFY((u32)iAmmoElapsed == m_magazine.size());
 
-    //ГўГ»ГЄГЁГ­ГіГІГј ГЄГ®Г°Г®ГЎГЄГі ГЇГ ГІГ°Г®Г­Г®Гў, ГҐГ±Г«ГЁ Г®Г­Г  ГЇГіГ±ГІГ Гї
+    //выкинуть коробку патронов, если она пустая
     if (m_pCurrentAmmo && !m_pCurrentAmmo->m_boxCurr && OnServer())
         m_pCurrentAmmo->SetDropManual(TRUE);
 
@@ -974,6 +974,9 @@ void CWeaponMagazined::ReloadMagazine() {
 }
 
 void CWeaponMagazined::OnStateSwitch(u32 S) {
+    // An action replaces the sprint pose. Re-enter it when idle resumes.
+    if (S != eIdle)
+        m_previous_hud_movement &= ~mcSprint;
     if (S != eFire)
         StopCyclicShotSound();
     if (S != eUnloadMagazine)
@@ -1147,8 +1150,8 @@ void CWeaponMagazined::UpdateCL() {
     inherited::UpdateCL();
     float dt = Device.fTimeDelta;
 
-    //ГЄГ®ГЈГ¤Г  ГЇГ°Г®ГЁГ±ГµГ®Г¤ГЁГІ Г ГЇГ¤ГҐГ©ГІ Г±Г®Г±ГІГ®ГїГ­ГЁГї Г®Г°ГіГ¦ГЁГї
-    //Г­ГЁГ·ГҐГЈГ® Г¤Г°ГіГЈГ®ГЈГ® Г­ГҐ Г¤ГҐГ«Г ГІГј
+    //когда происходит апдейт состояния оружия
+    //ничего другого не делать
     if (GetNextState() == GetState()) {
         switch (GetState()) {
         case eShowing:
@@ -1551,10 +1554,10 @@ void CWeaponMagazined::PlayMagazineShotEffects() {
     PHGetLinearVell(vel);
     OnShellDrop(get_LastSP(), vel);
 
-    // ГЋГЈГ®Г­Гј ГЁГ§ Г±ГІГўГ®Г«Г 
+    // Огонь из ствола
     StartFlameParticles();
 
-    //Г¤Г»Г¬ ГЁГ§ Г±ГІГўГ®Г«Г 
+    //дым из ствола
     ForceUpdateFireParticles();
     StartSmokeParticles(get_LastFP(), vel);
 }
@@ -2143,7 +2146,7 @@ bool CWeaponMagazined::Action(u16 cmd, u32 flags) {
     if (inherited::Action(cmd, flags))
         return true;
 
-    //ГҐГ±Г«ГЁ Г®Г°ГіГ¦ГЁГҐ Г·ГҐГ¬-ГІГ® Г§Г Г­ГїГІГ®, ГІГ® Г­ГЁГ·ГҐГЈГ® Г­ГҐ Г¤ГҐГ«Г ГІГј
+    //если оружие чем-то занято, то ничего не делать
     if (IsPending())
         return false;
 
@@ -2276,7 +2279,7 @@ bool CWeaponMagazined::Attach(PIItem pIItem, bool b_send_event) {
 
     if (result) {
         if (b_send_event && OnServer()) {
-            //ГіГ­ГЁГ·ГІГ®Г¦ГЁГІГј ГЇГ®Г¤Г±Г®ГҐГ¤ГЁГ­ГҐГ­Г­ГіГѕ ГўГҐГ№Гј ГЁГ§ ГЁГ­ГўГҐГ­ГІГ Г°Гї
+            //уничтожить подсоединенную вещь из инвентаря
             //.			pIItem->Drop					();
             pIItem->object().DestroyObject();
         };
@@ -2417,14 +2420,14 @@ void CWeaponMagazined::InitAddons() {
     if (IsSilencerAttached()) {
         m_sSndShotCurrent = "sndSilencerShot";
 
-        //ГЇГ®Г¤Г±ГўГҐГІГЄГ  Г®ГІ ГўГ»Г±ГІГ°ГҐГ«Г 
+        //подсветка от выстрела
         light_time = -1.f;
         StopLight();
         ApplySilencerKoeffs();
     } else {
         m_sSndShotCurrent = "sndShot";
 
-        //ГЇГ®Г¤Г±ГўГҐГІГЄГ  Г®ГІ ГўГ»Г±ГІГ°ГҐГ«Г 
+        //подсветка от выстрела
         LoadLights(*cNameSect(), "");
         ResetSilencerKoeffs();
     }
@@ -2632,6 +2635,30 @@ shared_str CWeaponMagazined::SprintTransitionMotion(bool entering) const {
     return HudStateVariant(base, IsGrenadeLauncherAttached() ? nullptr : fallback);
 }
 
+bool CWeaponMagazined::TryPlaySprintTransition(u32 movement) {
+    if (!((movement ^ m_previous_hud_movement) & mcSprint) ||
+        IsZoomed() || !MovingAnimAllowedNow())
+        return false;
+
+    // Consume the transition only when the idle animation can accept it.
+    m_previous_hud_movement = (m_previous_hud_movement & ~mcSprint) | (movement & mcSprint);
+    const bool entering = (movement & mcSprint) != 0;
+    const shared_str motion = SprintTransitionMotion(entering);
+    if (HasWeaponActionMotion(motion) && PlayTimedHudTransition(motion)) {
+        const auto section = cNameSect();
+        const LPCSTR disable_sound = entering ? "disable_sprint_start_snd" : "disable_sprint_end_snd";
+        if (!READ_IF_EXISTS(pSettings, r_bool, section, disable_sound, false) &&
+            pSettings->line_exist(section, entering ? "snd_sprint_start" : "snd_sprint_end"))
+            PlaySound(entering ? "sndSprintStart" : "sndSprintEnd", get_LastFP());
+        return true;
+    }
+    if (IsSprintTransitionMotion(m_current_motion.c_str())) {
+        m_timed_hud_motion = nullptr;
+        StopCurrentAnimWithoutCallback();
+    }
+    return false;
+}
+
 void CWeaponMagazined::UpdateGunslingerMovementIdle() {
     const auto* actor = smart_cast<CActor*>(H_Parent());
     if (!actor || !GetHUDmode()) {
@@ -2642,7 +2669,6 @@ void CWeaponMagazined::UpdateGunslingerMovementIdle() {
     const u32 movement = actor->MovingState() &
         (mcAnyMove | mcSprint | mcCrouch | mcAccel | mcClimb | mcJump | mcFall);
     const u32 changed = movement ^ m_previous_hud_movement;
-    m_previous_hud_movement = movement;
     if (!changed || GetState() != eIdle || GetNextState() != eIdle || IsPending())
         return;
 
@@ -2652,24 +2678,10 @@ void CWeaponMagazined::UpdateGunslingerMovementIdle() {
         !(sprint_changed && sprint_transition))
         return;
 
-    if (sprint_changed) {
-        const bool entering = (movement & mcSprint) != 0;
-        const shared_str motion = SprintTransitionMotion(entering);
-        if (HasWeaponActionMotion(motion) && PlayTimedHudTransition(motion)) {
-            const auto section = cNameSect();
-            const LPCSTR disable_sound = entering ? "disable_sprint_start_snd" : "disable_sprint_end_snd";
-            if (!READ_IF_EXISTS(pSettings, r_bool, section, disable_sound, false) &&
-                pSettings->line_exist(section, entering ? "snd_sprint_start" : "snd_sprint_end"))
-                PlaySound(entering ? "sndSprintStart" : "sndSprintEnd", get_LastFP());
-            return;
-        }
-        if (sprint_transition) {
-            m_timed_hud_motion = nullptr;
-            StopCurrentAnimWithoutCallback();
-        }
-    }
-
-    PlayAnimIdle();
+    const bool transition_started = TryPlaySprintTransition(movement);
+    m_previous_hud_movement = movement;
+    if (!transition_started)
+        PlayAnimIdle();
 }
 
 bool CWeaponMagazined::IsAimTransitionPlaying() const {
@@ -2684,10 +2696,18 @@ void CWeaponMagazined::PlayAnimIdle() {
         IsAimTransitionPlaying() || IsHudTransitionLocked())
         return;
 
-    if (m_gunslinger_movement_idles && GetHUDmode() && !IsGrenadeLauncherAttached() &&
-        MovingAnimAllowedNow()) {
+    if (m_gunslinger_movement_idles && GetHUDmode() &&
+        GetState() == eIdle && GetNextState() == eIdle && !IsPending()) {
         if (m_bStopAtEndAnimIsRunning && IsSprintTransitionMotion(m_current_motion.c_str()))
             return;
+        if (const auto* actor = smart_cast<CActor*>(H_Parent())) {
+            if (TryPlaySprintTransition(actor->MovingState()))
+                return;
+        }
+    }
+
+    if (m_gunslinger_movement_idles && GetHUDmode() && !IsGrenadeLauncherAttached() &&
+        MovingAnimAllowedNow()) {
         if (const auto* actor = smart_cast<CActor*>(H_Parent())) {
             const shared_str movement_motion = GunslingerMovementIdle(actor->MovingState());
             if (movement_motion.c_str()) {
@@ -2826,7 +2846,7 @@ void CWeaponMagazined::OnZoomOut() {
         pActor->Cameras().RemoveCamEffector(eCEZoom);
 }
 
-//ГЇГҐГ°ГҐГЄГ«ГѕГ·ГҐГ­ГЁГҐ Г°ГҐГ¦ГЁГ¬Г®Гў Г±ГІГ°ГҐГ«ГјГЎГ» Г®Г¤ГЁГ­Г®Г·Г­Г»Г¬ГЁ ГЁ Г®Г·ГҐГ°ГҐГ¤ГїГ¬ГЁ
+//переключение режимов стрельбы одиночными и очередями
 bool CWeaponMagazined::SwitchMode() {
     if (eIdle != GetState() || IsPending())
         return false;
@@ -3118,7 +3138,7 @@ bool CWeaponMagazined::install_upgrade_impl(LPCSTR section, bool test) {
 
     return result;
 }
-//ГІГҐГЄГіГ№Г Гї Г¤ГЁГ±ГЇГҐГ°Г±ГЁГї (Гў Г°Г Г¤ГЁГ Г­Г Гµ) Г®Г°ГіГ¦ГЁГї Г± ГіГ·ГҐГІГ®Г¬ ГЁГ±ГЇГ®Г«ГјГ§ГіГҐГ¬Г®ГЈГ® ГЇГ ГІГ°Г®Г­Г  ГЁ Г­ГҐГ¤ГЁГ±ГЇГҐГ°Г±ГЁГ®Г­Г­Г»Гµ ГЇГіГ«Гј
+//текущая дисперсия (в радианах) оружия с учетом используемого патрона и недисперсионных пуль
 float CWeaponMagazined::GetFireDispersion(float cartridge_k, bool for_crosshair) {
     float fire_disp = GetBaseDispersion(cartridge_k);
     if (for_crosshair || !m_iBaseDispersionedBulletsCount || !m_iShotNum ||

@@ -1657,6 +1657,7 @@ set(AI_ASCRIPT ../xrServerEntities/script_export_macroses.h
                ssfx_script_bridge.cpp
                infernis_spawner_catalog.h
                infernis_spawner_catalog_rules.h
+               infernis_spawner_catalog_filter.h
                infernis_spawner_catalog.cpp
                infernis_spawner_service.h
                infernis_spawner_service_rules.h
@@ -2922,11 +2923,13 @@ set(CORE_CLIENT_OBJECTS_ITEMS__AND__WEAPONS_HUDITEM hud_item_object.h
                                                     HudItem.h
                                                     HudSound.h
                                                     player_hud.h
+                                                    player_hud_backpack.h
                                                     player_hud_legs.h
                                                     hud_item_object.cpp
                                                     HudItem.cpp
                                                     HudSound.cpp
                                                     player_hud.cpp
+                                                    player_hud_backpack.cpp
                                                     player_hud_legs.cpp
                                                     player_hud_tune.cpp)
 

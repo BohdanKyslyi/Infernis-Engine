@@ -246,6 +246,28 @@ IC void CBackend::Compute(UINT ThreadGroupCountX, UINT ThreadGroupCountY, UINT T
     HW.pContext->Dispatch(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 }
 #endif
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ) - the
+// steps of Render below ( the topology, the shader resources, the targets, the vertex layout, the states, the
+// constants ), then a draw whose index count, instance count and offsets the GPU wrote into "args" at "offset"
+// Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ) - кроки
+// Render нижче ( топологія, ресурси шейдерів, цілі, розкладка вершин, стани, константи ), далі малювання, кількість
+// індексів, кількість екземплярів і зсуви якого GPU записав у "args" за зсувом "offset"
+IC void CBackend::RenderIndirect(ID3D11Buffer* args, u32 offset) {
+    D3D_PRIMITIVE_TOPOLOGY Topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    if (hs != 0 || ds != 0)
+        Topology = D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST;
+    stat.calls++;
+    ApplyPrimitieTopology(Topology);
+    SRVSManager.Apply();
+    ApplyRTandZB();
+    ApplyVertexLayout();
+    StateManager.Apply();
+    // the states may change the constants, as in Render / стани можуть змінити константи, як у Render
+    constants.flush();
+    HW.pContext->DrawIndexedInstancedIndirect(args, offset);
+}
+#endif
 
 IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, u32 startI,
                          u32 PC) {

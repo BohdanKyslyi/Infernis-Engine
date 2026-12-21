@@ -20,9 +20,11 @@ void CRenderTarget::phase_scene_prepare() {
          ((ps_r_sun_shafts > 0) && (fValue >= 0.0001)) || (ps_r_ssao > 0))) {
         //	TODO: DX10: Check if we need to set RT here.
         if (!RImplementation.o.dx10_msaa)
-            u_setrt(Device.dwWidth, Device.dwHeight, rt_Position->pRT, NULL, NULL, HW.pBaseZB);
+            // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+            // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+            u_setrt(r4_scale_w(), r4_scale_h(), rt_Position->pRT, NULL, NULL, HW.pBaseZB);
         else
-            u_setrt(Device.dwWidth, Device.dwHeight, rt_Position->pRT, NULL, NULL,
+            u_setrt(r4_scale_w(), r4_scale_h(), rt_Position->pRT, NULL, NULL,
                     rt_MSAADepth->pZRT);
 
         // CHK_DX	( HW.pDevice->Clear	( 0L, NULL,
@@ -132,8 +134,10 @@ void CRenderTarget::phase_scene_end() {
     // common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);

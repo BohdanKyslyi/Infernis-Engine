@@ -6,6 +6,13 @@
 #include "xrEngine/environment.h"
 #include "xrEngine/ssfx_console_vars.h"
 #include <xmmintrin.h>
+#if RENDER == R_R4
+// Edited by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - the grass parts of
+// "cpu_frame_stats 1" ( FP_GRASS_WAIT in Render below )
+// Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - частини трави для
+// "cpu_frame_stats 1" ( FP_GRASS_WAIT у Render нижче )
+#include "xrEngine/frame_parts.h"
+#endif
 
 const float dbgOffset = 0.f;
 const int dbgItems = 128;
@@ -93,6 +100,13 @@ void CDetailManager::Load() {
     cache_Initialize();
 #if RENDER == R_R4
     m_density_laid = ps_r__Detail_density; // the density the queued slots will be unpacked with
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - a shadow pass's own lists, one per grass type, as m_visibles
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - власні списки проходу тіні, по одному на тип трави, як m_visibles
+    for (u32 i = 0; i < 3; ++i)
+        m_shadow_lists[i].resize(objects.size());
+    m_shadow_recs.clear();
+    m_shadow_recs_frame = 0;
+    m_draw_lists = m_visibles;
 #endif
 
     bwdithermap(2, dither);
@@ -101,6 +115,13 @@ void CDetailManager::Load() {
         hw_Load();
     else
         soft_Load();
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - its GPU side for this level
+    // ( xrRenderPC_R4\r4_grass_gpu.cpp; only with r__grass_gpu 1, DirectX 11 and every shader file in place )
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - її частина на GPU для цього рівня
+    // ( xrRenderPC_R4\r4_grass_gpu.cpp; лише з r__grass_gpu 1, DirectX 11 і всіма файлами шейдерів на місці )
+    gpu_Load();
+#endif
 
     swing_desc[0].amp1 = pSettings->r_float("details", "swing_normal_amp1");
     swing_desc[0].amp2 = pSettings->r_float("details", "swing_normal_amp2");
@@ -117,6 +138,11 @@ void CDetailManager::Load() {
 #endif
 
 void CDetailManager::Unload() {
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - its GPU side goes with the level
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - її частина на GPU йде разом із рівнем
+    gpu_Unload();
+#endif
     if (UseVS()) hw_Unload();
     else soft_Unload();
 
@@ -129,6 +155,15 @@ void CDetailManager::Unload() {
     for (int i = 0; i < 3; ++i) {
         m_visibles[i].clear();
     }
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - the shadow passes' records and lists go with the level
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - записи й списки проходів тіней ідуть разом із рівнем
+    for (int i = 0; i < 3; ++i)
+        m_shadow_lists[i].clear();
+    m_shadow_recs.clear();
+    m_shadow_recs_frame = 0;
+    m_draw_lists = m_visibles;
+#endif
     
     if (dtFS) FS.r_close(dtFS);
 }
@@ -136,13 +171,44 @@ void CDetailManager::Unload() {
 extern ECORE_API float r_ssaDISCARD;
 extern ECORE_API float ps_r__Detail_radius;
 
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8c - the far grass thinning ( xrRender_console.cpp )
+// Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - проріджування далекої трави ( xrRender_console.cpp )
+extern ECORE_API float ps_r__detail_far_start;
+extern ECORE_API float ps_r__detail_far_density;
+extern ECORE_API float ps_r__detail_far_comp;
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8b - the grass in the shadow passes ( xrRender_console.cpp )
+// Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - трава в проходах тіней ( xrRender_console.cpp )
+extern ECORE_API int ps_r__detail_shadow_cull;
+
+namespace {
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8c - a blade's own fixed number 0 .. 1 from its place ( a
+// spatial hash of its position on a 1/16 m grid, then the MurmurHash3 finaliser ). The same blade gets the same
+// number in every frame and after every unpack, so the thinning always takes the blades in one order ( no
+// flicker ), and the numbers spread evenly over a field.
+// Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - стале число травинки 0 .. 1 з її місця ( просторовий хеш
+// її позиції на сітці 1/16 м, потім фіналізатор MurmurHash3 ). Та сама травинка має те саме число в кожному кадрі
+// й після кожного розпакування, тож проріджування завжди бере травинки в одному порядку ( без мерехтіння ), а
+// числа рівномірно розподілені по полю.
+float far_blade_rand(float x, float z) {
+    u32 h = (u32(iFloor(x * 16.f)) * 73856093u) ^ (u32(iFloor(z * 16.f)) * 19349663u);
+    h ^= h >> 16;
+    h *= 0x85ebca6bu;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35u;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.f / 16777216.f);
+}
+} // namespace
+#endif
+
 void CDetailManager::UpdateVisibleM() {
     Fvector EYE = RDEVICE.vCameraPosition_saved;
 
     CFrustum View;
     View.CreateFromMatrix(RDEVICE.mFullTransform_saved, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
-    // РљРµС€СѓРІР°РЅРЅСЏ РєРѕРЅСЃС‚Р°РЅС‚ РґР»СЏ Р·РјРµРЅС€РµРЅРЅСЏ РЅР°РІР°РЅС‚Р°Р¶РµРЅРЅСЏ Сѓ С†РёРєР»С–
+    // Кешування констант для зменшення навантаження у циклі
     // Screen Space Shaders: grass draw distance ( r__detail_radius ).
     // The cache geometry is fixed at compile time ( dm_size in DetailManager.h ), so this can only
     // shorten the radius the cache already holds, never extend it - hence the clamp to dm_fade.
@@ -165,6 +231,60 @@ void CDetailManager::UpdateVisibleM() {
     const float fade_range = fade_limit - fade_start;
     const float r_ssaCHEAP = 16.f * r_ssaDISCARD;
     const u32 dwCC = dm_cache1_count * dm_cache1_count;
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8c "far grass thinning" ( our own culling design, his "да"
+    // 2026-12-06 ). From r__detail_far_start to the edge of the grass radius the share of the blades kept falls
+    // smoothly ( smoothstep ) from all of them to r__detail_far_density. Each blade has its own fixed number
+    // ( far_blade_rand ); a slot keeps the blades whose number is below its limit, so the same blades always go
+    // first and nothing flickers. A blade near the limit shrinks to nothing before it goes ( over far_band ), so
+    // none pops. The kept far blades are drawn wider ( r__detail_far_comp, SlotItem::width_k ), not taller: the
+    // gaps close and the far grass hides no more of an NPC than before. Fewer blades in every pass that draws
+    // these lists ( the main view, the sun and lamp shadow maps, the 3D scope lens ). While the 3D scope lens draws
+    // the grass the thinning is off ( his choice "б" ): the lens shows the far grass magnified. Works with and
+    // without SSS ( without SSS the grass radius is 47.5 m, so little changes there ). The limit is worked out only
+    // when a slot is ( every 15 .. 30 frames ); another state or value works every slot out again at once.
+    // Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS "проріджування далекої трави" ( наша власна система
+    // відсікання, його "да" 2026-12-06 ). Від r__detail_far_start до краю радіуса трави частка травинок, що
+    // лишаються, плавно ( smoothstep ) падає від усіх до r__detail_far_density. Кожна травинка має своє стале
+    // число ( far_blade_rand ); комірка лишає травинки, чиє число менше за її межу, тож першими завжди йдуть ті самі
+    // травинки й нічого не мерехтить. Травинка біля межі зменшується до нуля, перш ніж зникнути ( у смузі
+    // far_band ), тож жодна не з'являється різко. Далекі травинки, що лишилися, малюються ширшими
+    // ( r__detail_far_comp, SlotItem::width_k ), а не вищими: проміжки закриваються, а далека трава ховає NPC не
+    // більше, ніж раніше. Менше травинок у кожному проході, що малює ці списки ( основний вид, карти тіней сонця й
+    // ламп, лінза 3D-прицілу ). Поки лінза 3D-прицілу малює траву, проріджування вимкнене ( його вибір "б" ):
+    // лінза показує далеку траву збільшеною. Працює з SSS і без нього ( без SSS радіус трави 47,5 м, тож там
+    // змінюється мало ). Межа рахується лише тоді, коли рахується комірка ( кожні 15 .. 30 кадрів ); інший стан або
+    // значення одразу перераховує всі комірки.
+    const u32 far_lens_frame = m_far_lens_frame.load(std::memory_order_relaxed);
+    const bool far_lens = far_lens_frame && RDEVICE.dwFrame - far_lens_frame <= 2;
+    const float far_start = ps_r__detail_far_start;
+    const float far_density = ps_r__detail_far_density;
+    const float far_comp = ps_r__detail_far_comp;
+    const bool far_on = !far_lens && far_density < 1.f && far_start < _detail_radius;
+    if (far_on != m_far_on ||
+        (far_on && (far_start != m_far_used[0] || far_density != m_far_used[1] || far_comp != m_far_used[2]))) {
+        m_far_on = far_on;
+        m_far_used[0] = far_start;
+        m_far_used[1] = far_density;
+        m_far_used[2] = far_comp;
+        for (Slot& slot : cache_pool)
+            slot.frame = 0; // every slot is worked out again when it is next seen
+    }
+    const float far_range_rcp = far_on ? 1.f / (_detail_radius - far_start) : 0.f;
+    constexpr float far_band = 0.1f; // the share over which a blade near the limit shrinks to nothing
+
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b "grass in the shadow passes" - this frame's records for the
+    // shadow passes ( DetailManager.h, m_shadow_recs ): written only while a shadow pass can draw grass ( SSS on,
+    // r__enable_grass_shadow on ) and r__detail_shadow_cull is 1; otherwise there are none and every pass takes m_visibles
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS "трава в проходах тіней" - записи цього кадру для проходів
+    // тіней ( DetailManager.h, m_shadow_recs ): пишуться лише тоді, коли прохід тіні може малювати траву ( SSS увімкнено,
+    // r__enable_grass_shadow увімкнено ) і r__detail_shadow_cull = 1; інакше їх немає, і кожен прохід бере m_visibles
+    const bool shadow_recs =
+        ps_r__detail_shadow_cull && ssfx_session_enable && psDeviceFlags2.test(rsGrassShadow);
+    m_shadow_recs.clear();
+    m_shadow_recs_frame = 0;
+    m_shadow_recs_far = 0.f;
+#endif
 
     RDEVICE.Statistic->RenderDUMP_DT_VIS.Begin();
     
@@ -209,8 +329,34 @@ void CDetailManager::UpdateVisibleM() {
                     float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
                     float alpha_i = 1.f - alpha;
                     float dist_sq_rcp = 1.f / dist_sq;
+#if RENDER == R_R4
+                    // Written by Ivan Danko, 2026-12-06: FPS plan step 8c - this slot's share of the blades kept
+                    // ( far_keep ), the number a blade must stay below ( far_limit ) and the width of the kept
+                    // ones ( far_width ); far_limit 2 = above every blade's number: all of them kept
+                    // Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - частка травинок цієї комірки, що
+                    // лишаються ( far_keep ), число, нижче за яке має бути травинка ( far_limit ), і ширина тих,
+                    // що лишилися ( far_width ); far_limit 2 = вище за число будь-якої травинки: лишаються всі
+                    float far_limit = 2.f, far_width = 1.f;
+                    if (far_on) {
+                        float t = (std::sqrt(dist_sq) - far_start) * far_range_rcp;
+                        if (t > 0.f) {
+                            if (t > 1.f)
+                                t = 1.f;
+                            const float far_keep = 1.f - t * t * (3.f - 2.f * t) * (1.f - far_density);
+                            far_limit = far_keep * (1.f + far_band);
+                            far_width = 1.f + far_comp * (1.f / far_keep - 1.f);
+                        }
+                    }
+#endif
 
                     S.frame = RDEVICE.dwFrame + Random.randI(15, 30);
+#if RENDER == R_R4
+                    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - every blade kept below gets this distance as
+                    // its "distance"; the shadow passes' records read it from here ( Slot::dist_laid )
+                    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - кожна травинка, що лишається нижче, отримує
+                    // цю відстань як свою "distance"; записи для проходів тіней читають її звідси ( Slot::dist_laid )
+                    S.dist_laid = dist_sq;
+#endif
                     
                     for (int sp_id = 0; sp_id < dm_obj_in_slot; sp_id++) {
                         SlotPart& sp = S.G[sp_id];
@@ -268,6 +414,27 @@ void CDetailManager::UpdateVisibleM() {
                                 Item.alpha_target = 0;
                                 continue;
                             }
+#if RENDER == R_R4
+                            // Written by Ivan Danko, 2026-12-06: FPS plan step 8c - a blade whose own number is
+                            // not below the slot's limit is not drawn; one just below it shrinks; the kept ones
+                            // get the slot's width
+                            // Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - травинка, чиє число не менше
+                            // за межу комірки, не малюється; та, що трохи нижче, зменшується; ті, що лишилися,
+                            // отримують ширину комірки
+                            Item.width_k = 1.f;
+                            if (far_limit < 2.f) {
+                                const float far_left =
+                                    (far_limit - far_blade_rand(Item.mRotY._41, Item.mRotY._43)) *
+                                    (1.f / far_band);
+                                if (far_left <= 0.f) {
+                                    Item.alpha_target = 0;
+                                    continue;
+                                }
+                                if (far_left < 1.f)
+                                    Item.scale_calculated *= far_left;
+                                Item.width_k = far_width;
+                            }
+#endif
                             u32 vis_id = 0;
                             if (ssa > r_ssaCHEAP)
                                 vis_id = Item.vis_ID;
@@ -292,11 +459,33 @@ void CDetailManager::UpdateVisibleM() {
                     if (!sp.r_items[0].empty()) m_visibles[0][sp.id].push_back(&sp.r_items[0]);
                     if (!sp.r_items[1].empty()) m_visibles[1][sp.id].push_back(&sp.r_items[1]);
                     if (!sp.r_items[2].empty()) m_visibles[2][sp.id].push_back(&sp.r_items[2]);
+#if RENDER == R_R4
+                    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - a record for each list just given to the main
+                    // view, in the same order ( shadow_recs above )
+                    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - запис для кожного списку, щойно відданого
+                    // основному виду, у тому самому порядку ( shadow_recs вище )
+                    if (shadow_recs) {
+                        for (u32 v = 0; v < 3; ++v) {
+                            if (sp.r_items[v].empty())
+                                continue;
+                            m_shadow_recs.push_back(
+                                {&sp.r_items[v], v, sp.id, S.dist_laid, S.vis.sphere.P.x, S.vis.sphere.P.z});
+                            if (S.dist_laid > m_shadow_recs_far)
+                                m_shadow_recs_far = S.dist_laid;
+                        }
+                    }
+#endif
                 }
             }
         }
     }
     RDEVICE.Statistic->RenderDUMP_DT_VIS.End();
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - the records belong to this frame ( hw_Render checks it )
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - записи належать цьому кадру ( hw_Render це перевіряє )
+    if (shadow_recs)
+        m_shadow_recs_frame = RDEVICE.dwFrame;
+#endif
 }
 
 // Screen Space Shaders. Monolith DetailManager.cpp:490-512. Called once at the end of the frame:
@@ -304,11 +493,35 @@ void CDetailManager::UpdateVisibleM() {
 // shadows are on, empties the visibility lists that the shadow passes deliberately left filled so
 // the same blades could be drawn again into each shadow map.
 void CDetailManager::details_clear() {
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - the end of the frame for its GPU
+    // side ( the blades drawn, for "cpu_frame_stats 1" )
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - кінець кадру для її частини на GPU
+    // ( намальовані травинки для "cpu_frame_stats 1" )
+    gpu_FrameEnd();
+#endif
     // Disable fade, next render will be scene
     fade_distance = 99999;
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-07: with SSS the lists are emptied here for ssfx_grass_shadows.x <= 0 too. With SSS
+    // r2_sun_details no longer counts ( dx10DetailManager_VS.cpp ): while the sun is on the main view keeps the lists,
+    // and only a pass that draws grass into the sun's shadow empties them. When none does ( the old sun mode
+    // r2_shadow_cascede_old draws grass only with r2_sun_details on, r2_R_sun.cpp:997-998; a sun cascade with nothing
+    // to draw skips it, r2_R_sun.cpp:1351 ), UpdateVisibleM would add the next frame's lists to the old ones
+    // ( push_back, DetailManager.cpp:459-461 ) every frame. Lists already empty: nothing changes.
+    // Змінено (Ivan Danko, 2026-12-07): з SSS списки спорожнюються тут і для ssfx_grass_shadows.x <= 0. З SSS
+    // r2_sun_details більше не враховується ( dx10DetailManager_VS.cpp ): поки сонце є, основний вид лишає списки,
+    // і спорожнює їх лише прохід, що малює траву в тінь сонця. Коли такого немає ( старий режим сонця
+    // r2_shadow_cascede_old малює траву лише з увімкненим r2_sun_details, r2_R_sun.cpp:997-998; каскад сонця, якому
+    // нічого малювати, пропускає її, r2_R_sun.cpp:1351 ), UpdateVisibleM щокадру додавав би списки наступного кадру
+    // до старих ( push_back, DetailManager.cpp:459-461 ). Списки вже порожні: нічого не змінюється.
+    if (ps_ssfx_grass_shadows.x <= 0 && !ssfx_session_enable)
+        return;
+#else
     if (ps_ssfx_grass_shadows.x <= 0)
         return;
+#endif
 
     for (u32 x = 0; x < 3; x++) {
         vis_list& list = m_visibles[x];
@@ -329,7 +542,26 @@ void CDetailManager::Render() {
     if (!dtFS || !psDeviceFlags.is(rsDetails)) return;
 #endif
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - "cpu_frame_stats 1":
+    // the wait for the grass calculation ( MT_CALC: done on the second thread, or here )
+    // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - "cpu_frame_stats 1":
+    // очікування розрахунку трави ( MT_CALC: виконаний у другому потоці або тут )
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8c - the 3D scope lens draws the grass in this frame: the
+    // far grass thinning is off while it does ( UpdateVisibleM, his choice "б" ); set before MT_SYNC, so a
+    // calculation that runs here already knows it
+    // Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - лінза 3D-прицілу малює траву в цьому кадрі: поки вона
+    // це робить, проріджування далекої трави вимкнене ( UpdateVisibleM, його вибір "б" ); задано перед MT_SYNC, тож
+    // розрахунок, що виконується тут, уже це знає
+    if (RDEVICE.scopeLensPass)
+        m_far_lens_frame.store(RDEVICE.dwFrame, std::memory_order_relaxed);
+    const u64 mt_wait = frame_part_begin();
     MT_SYNC();
+    if (mt_wait)
+        frame_part_add(FP_GRASS_WAIT, frame_part_now() - mt_wait);
+#else
+    MT_SYNC();
+#endif
 
     RDEVICE.Statistic->RenderDUMP_DT_Render.Begin();
 
@@ -379,7 +611,41 @@ void __stdcall CDetailManager::MT_CALC() {
 #endif
             cache_Update(s_x, s_z, EYE, dm_max_decompress);
             RDEVICE.Statistic->RenderDUMP_DT_Cache.End();
+#if RENDER == R_R4
+            // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU"
+            // ( xrRenderPC_R4\r4_grass_gpu.cpp ). The cache is updated as before ( the slots tasked and unpacked
+            // above are marked for the GPU side ). On the GPU way the visibility below is not worked out on the CPU:
+            // the compute passes of each pass of the frame do it.
+            // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU"
+            // ( xrRenderPC_R4\r4_grass_gpu.cpp ). Кеш оновлюється як раніше ( комірки, взяті в роботу й розпаковані
+            // вище, позначаються для частини на GPU ). На шляху GPU видимість нижче не рахується на CPU: це роблять
+            // обчислювальні проходи кожного проходу кадру.
+            gpu_Mode();
+            if (m_gpu_mode) {
+                m_frame_calc.store(RDEVICE.dwFrame, std::memory_order_release);
+                return;
+            }
+#endif
 
+#if RENDER == R_R4
+            // Written by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - did the
+            // visibility lists keep entries since the last frame? They are emptied after each draw or
+            // at the frame's end ( dx10DetailManager_VS.cpp, details_clear ); a list left in them would
+            // stand in them twice after the fill below, so such a frame is drawn the old way
+            // ( m_mt_lists_stale, DetailManager.h ).
+            // Створено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - чи лишилися
+            // в списках видимості записи з минулого кадру? Вони спорожняються після кожного малювання
+            // або в кінці кадру ( dx10DetailManager_VS.cpp, details_clear ); список, що лишився в них,
+            // стояв би там двічі після заповнення нижче, тож такий кадр малюється по-старому
+            // ( m_mt_lists_stale, DetailManager.h ).
+            m_mt_lists_stale = false;
+            for (u32 v = 0; v < 3 && !m_mt_lists_stale; ++v)
+                for (const auto& vis : m_visibles[v])
+                    if (!vis.empty()) {
+                        m_mt_lists_stale = true;
+                        break;
+                    }
+#endif
             UpdateVisibleM();
             m_frame_calc.store(RDEVICE.dwFrame, std::memory_order_release);
         }

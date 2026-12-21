@@ -7,6 +7,15 @@
 
 #include "../xrRenderDX10/dx10BufferUtils.h"
 
+#if RENDER == R_R4
+// Edited by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - the task system and the
+// parts of "cpu_frame_stats 1"
+// Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - система задач і
+// частини "cpu_frame_stats 1"
+#include "xrCore/xrTasks.h"
+#include "xrEngine/frame_parts.h"
+#endif
+
 const int quant = 16384;
 const int c_hdr = 10;
 const int c_size = 4;
@@ -50,6 +59,171 @@ float GoToValue(float& current, float go_to) {
 
     return current < go_to ? r_value : -r_value;
 }
+#if RENDER == R_R4
+
+// Written by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" ( "mt_grass", on by default,
+// xrEngine\xr_ioc_cmd.cpp; the pieces: DetailManager.h ). hw_Render calls mt_prepare once, before its
+// three draws: the blades of every list of the three variants are worked out at once on the task
+// system's workers and on this thread ( xrCore\xrTasks.h ), into pieces of up to 32 lists. A piece runs
+// exactly the code the old walk of hw_Render_dump runs for each blade ( below, unchanged ), list by
+// list in the same order, the opacity step and the "break" at a faded blade included. The first pass of
+// each grass type then copies the finished values into the constant buffer in the same batches and
+// draws them. The old way, as before: "mt_grass 0", "cpu_tasks 0" or a single CPU, fewer than 64 lists
+// in the call, a frame whose lists were not emptied ( m_mt_lists_stale ), and every pass after the
+// first.
+// Створено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" ( "mt_grass", увімкнено
+// за замовчуванням, xrEngine\xr_ioc_cmd.cpp; шматки: DetailManager.h ). hw_Render викликає mt_prepare
+// один раз, перед своїми трьома малюваннями: травинки всіх списків трьох варіантів рахуються разом на
+// робочих потоках системи задач і в цьому потоці ( xrCore\xrTasks.h ) у шматки до 32 списків. Шматок
+// виконує рівно той код, який старий обхід hw_Render_dump виконує для кожної травинки ( нижче, без
+// змін ), список за списком у тому самому порядку, разом із кроком непрозорості й "break" на згаслій
+// травинці. Перший прохід кожного типу трави потім копіює готові значення в буфер констант тими самими
+// пачками й малює їх. По-старому, як раніше: "mt_grass 0", "cpu_tasks 0" або один процесор, менше ніж
+// 64 списки у виклику, кадр, чиї списки не спорожнили ( m_mt_lists_stale ), і кожен прохід після
+// першого.
+extern ENGINE_API int ps_mt_grass; // xrEngine\xr_ioc_cmd.cpp
+
+namespace {
+constexpr u32 mt_piece_lists = 32; // lists in one piece
+constexpr u32 mt_lists_min = 64;   // fewer lists in a call: the old way ( handing out would cost more )
+} // namespace
+
+// the pieces of this hw_Render call, worked out on all cores; m_mt_ready = they are there
+void CDetailManager::mt_prepare() {
+    m_mt_ready = false;
+    if (!ps_mt_grass || m_mt_lists_stale || !hw_BatchSize || xrTasks::Slots() < 2)
+        return;
+    const u32 objects_count = u32(objects.size());
+    u32 pieces_count = 0, lists = 0;
+    for (u32 v = 0; v < 3; ++v) {
+        // the shader element hw_Render draws the variant with: 0 for the waves, 1 for the still grass
+        const u32 lod_id = v ? 0 : 1;
+        for (u32 O = 0; O < objects_count; ++O) {
+            // Edited by Ivan Danko, 2026-12-06: FPS plan step 8b - the lists of this pass ( m_draw_lists )
+            // Змінено (Ivan Danko, 2026-12-06): крок 8б плану FPS - списки цього проходу ( m_draw_lists )
+            u32 n = u32(m_draw_lists[v][O].size());
+            if (n && !objects[O]->shader->E[lod_id]->passes.size())
+                n = 0; // never drawn, so its blades stay as they are, as before
+            m_mt_first[v][O] = pieces_count;
+            m_mt_count[v][O] = (n + mt_piece_lists - 1) / mt_piece_lists;
+            pieces_count += m_mt_count[v][O];
+            lists += n;
+        }
+    }
+    if (lists < mt_lists_min)
+        return;
+    if (m_mt_pieces.size() < pieces_count)
+        m_mt_pieces.resize(pieces_count);
+    mt_piece* pieces = m_mt_pieces.data();
+    for (u32 v = 0; v < 3; ++v)
+        for (u32 O = 0; O < objects_count; ++O) {
+            mt_piece* piece = pieces + m_mt_first[v][O];
+            // Edited by Ivan Danko, 2026-12-06: FPS plan step 8b - the lists of this pass ( m_draw_lists )
+            // Змінено (Ivan Danko, 2026-12-06): крок 8б плану FPS - списки цього проходу ( m_draw_lists )
+            const u32 n = m_mt_count[v][O] ? u32(m_draw_lists[v][O].size()) : 0;
+            for (u32 begin = 0; begin < n; begin += mt_piece_lists, ++piece) {
+                piece->var_id = v;
+                piece->object = O;
+                piece->list_begin = begin;
+                piece->list_end = std::min(n, begin + mt_piece_lists);
+                piece->blades = 0;
+            }
+        }
+    u32 grain = pieces_count / (xrTasks::Slots() * 4);
+    if (grain < 1)
+        grain = 1;
+    xrTasks::ParallelFor(pieces_count, grain, [this, pieces](u32 begin, u32 end) {
+        for (u32 i = begin; i < end; ++i)
+            mt_prepare_piece(pieces[i]);
+    });
+    m_mt_ready = true;
+}
+
+// one piece: for each blade the old walk's code ( hw_Render_dump below ), the values into the piece
+void CDetailManager::mt_prepare_piece(mt_piece& piece) {
+    // Edited by Ivan Danko, 2026-12-06: FPS plan step 8b - the lists of this pass ( m_draw_lists )
+    // Змінено (Ivan Danko, 2026-12-06): крок 8б плану FPS - списки цього проходу ( m_draw_lists )
+    xr_vector<SlotItemVec*>& vis = m_draw_lists[piece.var_id][piece.object];
+    u32 most = 0; // every blade of its lists: the most the piece can take
+    for (u32 l = piece.list_begin; l < piece.list_end; ++l)
+        most += u32(vis[l]->size());
+    if (piece.arr.size() < most * 4)
+        piece.arr.resize(most * 4);
+    if (piece.ex.size() < most)
+        piece.ex.resize(most);
+    Fvector4* c_storage = piece.arr.data();
+    Fvector4* c_ExData = piece.ex.data();
+    u32 dwBatch = 0; // the blades taken ( the names are the old walk's )
+    for (u32 l = piece.list_begin; l < piece.list_end; ++l) {
+        SlotItemVec* items = vis[l];
+        auto _iI = items->begin();
+        auto _iE = items->end();
+        for (; _iI != _iE && dwBatch < most; _iI++) {
+            SlotItem& Instance = **_iI;
+            u32 base = dwBatch * 4;
+
+            float scale = Instance.scale_calculated;
+            if (ssfx_session_enable) {
+                Instance.alpha += GoToValue(Instance.alpha, Instance.alpha_target);
+                if (fade_distance <= -1)
+                    scale *= 1.0f - Instance.position.distance_to_xz_sqr(light_position) * 0.005f;
+                else if (Instance.distance > fade_distance)
+                    scale *= 1.0f - abs(Instance.distance - fade_distance) * 0.005f;
+                if (scale <= 0 || Instance.alpha <= 0)
+                    break;
+            }
+
+            Fmatrix& M = Instance.mRotY;
+            // Edited by Ivan Danko, 2026-12-06: FPS plan step 8c - the blade's own axes across ( x, z ) take its
+            // width ( SlotItem::width_k, the far grass thinning ), its height axis ( y ) does not
+            // Змінено (Ivan Danko, 2026-12-06): крок 8в плану FPS - власні поперечні осі травинки ( x, z ) беруть
+            // її ширину ( SlotItem::width_k, проріджування далекої трави ), вісь висоти ( y ) - ні
+            const float width = scale * Instance.width_k;
+            c_storage[base + 0].set(M._11 * width, M._21 * scale, M._31 * width, M._41);
+            c_storage[base + 1].set(M._12 * width, M._22 * scale, M._32 * width, M._42);
+            c_storage[base + 2].set(M._13 * width, M._23 * scale, M._33 * width, M._43);
+            float h = Instance.c_hemi;
+            float s = Instance.c_sun;
+            c_storage[base + 3].set(s, s, s, h);
+            c_ExData[dwBatch].set(Instance.normal.x, Instance.normal.y, Instance.normal.z,
+                                  Instance.alpha);
+            dwBatch++;
+        }
+    }
+    piece.blades = dwBatch;
+}
+
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8b "grass in the shadow passes" ( DetailManager.h, m_shadow_recs ).
+// A shadow pass takes only the lists that can reach its shadow: the test each blade's check makes ( above and in
+// hw_Render_dump: a blade shrinks by 0.005 of the distance squared past fade_distance, around a lamp past its
+// position, and stops its list at zero ), once per list, on its record, with 1 of distance squared to spare. A list
+// that fails it would draw nothing. When every record passes, the pass keeps m_visibles, as before.
+// Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS "трава в проходах тіней" ( DetailManager.h, m_shadow_recs ).
+// Прохід тіні бере лише списки, що можуть потрапити в його тінь: та сама перевірка, яку робить кожна травинка ( вище
+// та в hw_Render_dump: травинка зменшується на 0,005 квадрата відстані за fade_distance, навколо лампи - за її
+// позицією, і на нулі зупиняє свій список ), один раз на список, за його записом, із запасом 1 квадрата відстані.
+// Список, що її не проходить, не намалював би нічого. Коли проходять усі записи, прохід лишає m_visibles, як раніше.
+void CDetailManager::shadow_pick() {
+    const bool lamp = fade_distance <= -1;
+    const float limit = lamp ? 201.f : fade_distance + 201.f;
+    if (!lamp && limit > m_shadow_recs_far)
+        return; // every list reaches the shadow
+    for (u32 v = 0; v < 3; ++v)
+        for (auto& lists : m_shadow_lists[v])
+            lists.clear();
+    for (const shadow_rec& r : m_shadow_recs) {
+        if (lamp) {
+            const float dx = r.x - light_position.x;
+            const float dz = r.z - light_position.z;
+            if (dx * dx + dz * dz >= limit)
+                continue;
+        } else if (r.dist >= limit)
+            continue;
+        m_shadow_lists[r.var_id][r.object].push_back(r.list);
+    }
+    m_draw_lists = m_shadow_lists;
+}
+#endif
 
 void CDetailManager::hw_Load_Shaders() {
     // Create shader to access constant storage
@@ -92,6 +266,39 @@ void CDetailManager::hw_Render() {
     // Setup geometry and DMA
     RCache.set_Geometry(hw_Geom);
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - the blades of the three
+    // draws below are first worked out at once on all cores ( mt_prepare above ); "cpu_frame_stats 1"
+    // gets that time, the drawing's time, the blades drawn and the draw calls ( xrEngine\device.cpp )
+    // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - травинки трьох
+    // малювань нижче спершу рахуються разом на всіх ядрах ( mt_prepare вище ); "cpu_frame_stats 1"
+    // отримує цей час, час малювання, намальовані травинки й виклики малювання ( xrEngine\device.cpp )
+    const u64 mt_start = frame_part_begin();
+    m_mt_blades = 0;
+    m_mt_draws = 0;
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - a shadow pass with this frame's records takes only the
+    // lists that can reach its shadow ( shadow_pick above ); every other pass takes m_visibles
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - прохід тіні із записами цього кадру бере лише списки, що
+    // можуть потрапити в його тінь ( shadow_pick вище ); кожен інший прохід бере m_visibles
+    m_draw_lists = m_visibles;
+    // Edited by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ). On
+    // the GPU way the compute passes of this pass pick its blades ( gpu_Cull ) and hw_Render_dump draws them with
+    // indirect draws ( gpu_Dump ); the CPU lists are not used. The old way: the lines below, now inside
+    // "if ( !m_gpu_mode )".
+    // Змінено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ). На
+    // шляху GPU обчислювальні проходи цього проходу вибирають його травинки ( gpu_Cull ), а hw_Render_dump малює їх
+    // непрямими викликами ( gpu_Dump ); списки CPU не використовуються. Старий шлях: рядки нижче, тепер усередині
+    // "if ( !m_gpu_mode )".
+    m_gpu_pass = m_gpu_mode && gpu_Cull();
+    if (!m_gpu_mode) {
+        if (RImplementation.PHASE_SMAP == RImplementation.phase && m_shadow_recs_frame &&
+            m_shadow_recs_frame == Device.dwFrame && ssfx_session_enable)
+            shadow_pick();
+        mt_prepare();
+    }
+    const u64 mt_prepared = mt_start ? frame_part_now() : 0;
+#endif
+
     // Wave0
     float scale = 1.f / float(quant);
     Fvector4 wave, prev_wave;
@@ -124,6 +331,48 @@ void CDetailManager::hw_Render() {
     // hw_Render_dump			(&*hwc_s_array,	0, 1, c_hdr );
     hw_Render_dump(consts, wave.div(PI_MUL_2), dir2, prev_wave.div(PI_MUL_2), prev_dir2, 0, 1);
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 - the worked-out blades are used up; this call's
+    // parts for "cpu_frame_stats 1"
+    // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS - пораховані травинки використано; частини
+    // цього виклику для "cpu_frame_stats 1"
+    m_mt_ready = false;
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - after a pass drawn from its own lists: with
+    // ssfx_grass_shadows.x <= 0 the old clean-up ( the end of hw_Render_dump ) empties the main view's lists in a
+    // shadow pass ( not in the lens ), so they are emptied here as it would; then every pass takes m_visibles again
+    // Створено (Ivan Danko, 2026-12-06): крок 8б плану FPS - після проходу з власних списків: за ssfx_grass_shadows.x <= 0
+    // старе очищення ( кінець hw_Render_dump ) спорожняє списки основного виду в проході тіні ( не в лінзі ), тож тут
+    // вони спорожняються так само; потім кожен прохід знову бере m_visibles
+    if (m_draw_lists != m_visibles) {
+        // Edited by Ivan Danko, 2026-12-07: with SSS r2_sun_details no longer counts ( the old clean-up at the end of
+        // hw_Render_dump ); such a pass is a shadow pass, and there that clean-up empties the lists
+        // Змінено (Ivan Danko, 2026-12-07): з SSS r2_sun_details більше не враховується ( старе очищення в кінці
+        // hw_Render_dump ); такий прохід - прохід тіні, а в ньому те очищення спорожнює списки
+        if (!Device.scopeLensPass && ps_ssfx_grass_shadows.x <= 0)
+            for (u32 v = 0; v < 3; ++v)
+                for (auto& vis : m_visibles[v])
+                    vis.clear();
+        m_draw_lists = m_visibles;
+    }
+    if (mt_start) {
+        const u64 mt_end = frame_part_now();
+        frame_part_add_n(FP_GRASS_PREP, mt_prepared - mt_start, m_mt_blades);
+        frame_part_add_n(FP_GRASS_DRAW, mt_end - mt_prepared, m_mt_draws);
+        // Written by Ivan Danko, 2026-12-06: FPS plan step 8c - the same time ( the blades + the drawing ) and the
+        // blades by the pass that drew them: the 3D scope lens ( all its passes ), a lamp's shadow map
+        // ( fade_distance -1, r2_R_lights.cpp ), a sun cascade ( any other shadow map pass ), the main view
+        // Створено (Ivan Danko, 2026-12-06): крок 8в плану FPS - той самий час ( травинки + малювання ) і травинки
+        // за проходом, що їх намалював: лінза 3D-прицілу ( усі її проходи ), карта тіні лампи ( fade_distance -1,
+        // r2_R_lights.cpp ), каскад сонця ( будь-який інший прохід карти тіней ), основний вид
+        u32 pass = FP_GRASS_MAIN;
+        if (Device.scopeLensPass)
+            pass = FP_GRASS_LENS;
+        else if (RImplementation.PHASE_SMAP == RImplementation.phase)
+            pass = fade_distance <= -1 ? FP_GRASS_LAMPS : FP_GRASS_SUN;
+        frame_part_add_n(pass, mt_end - mt_start, m_mt_blades);
+    }
+#endif
+
     if (prev_frame != Device.dwFrame) {
         prev_frame = Device.dwFrame;
 
@@ -137,6 +386,17 @@ void CDetailManager::hw_Render() {
 void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave,
                                     const Fvector4& wind, const Fvector4& prev_wave,
                                     const Fvector4& prev_wind, u32 var_id, u32 lod_id) {
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" - on the GPU way the blades of this
+    // pass are drawn by gpu_Dump ( xrRenderPC_R4\r4_grass_gpu.cpp ) when gpu_Cull found any; nothing below runs
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" - на шляху GPU травинки цього проходу
+    // малює gpu_Dump ( xrRenderPC_R4\r4_grass_gpu.cpp ), коли gpu_Cull їх знайшов; нічого нижче не виконується
+    if (m_gpu_mode) {
+        if (m_gpu_pass)
+            gpu_Dump(consts, wave, wind, prev_wave, prev_wind, var_id, lod_id);
+        return;
+    }
+#endif
     static shared_str strConsts("consts");
     static shared_str strWave("wave");
     static shared_str strDir2D("dir2D");
@@ -176,7 +436,15 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
     u32 vOffset = 0;
     u32 iOffset = 0;
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-06: FPS plan step 8b - the lists of this pass ( m_draw_lists: m_visibles, or a
+    // shadow pass's own lists, shadow_pick ); the other renders keep the line below #else
+    // Змінено (Ivan Danko, 2026-12-06): крок 8б плану FPS - списки цього проходу ( m_draw_lists: m_visibles або власні
+    // списки проходу тіні, shadow_pick ); інші рендери лишають рядок після #else
+    vis_list& list = m_draw_lists[var_id];
+#else
     vis_list& list = m_visibles[var_id];
+#endif
 
     CEnvDescriptor& desc = *g_pGamePersistent->Environment().CurrentEnv;
     Fvector c_sun, c_ambient, c_hemi;
@@ -277,6 +545,57 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 
                 xr_vector<SlotItemVec*>::iterator _vI = vis.begin();
                 xr_vector<SlotItemVec*>::iterator _vE = vis.end();
+#if RENDER == R_R4
+                // Written by Ivan Danko, 2026-11-18: FPS plan step 3 "grass on all cores" - the first
+                // pass takes the blades mt_prepare worked out on all cores: copied into the constants
+                // in runs and drawn in the same batches as by the walk below, which then has nothing
+                // left to do.
+                // Створено (Ivan Danko, 2026-11-18): крок 3 плану FPS "трава на всіх ядрах" - перший
+                // прохід бере травинки, пораховані mt_prepare на всіх ядрах: вони копіюються в
+                // константи шматками й малюються тими самими пачками, що й в обході нижче, якому потім
+                // нічого не лишається.
+                if (m_mt_ready && iPass == 0) {
+                    const u32 first = m_mt_first[var_id][O];
+                    const u32 last = first + m_mt_count[var_id][O];
+                    for (u32 p = first; p < last; ++p) {
+                        const mt_piece& piece = m_mt_pieces[p];
+                        for (u32 done = 0; done < piece.blades;) {
+                            const u32 run = std::min(piece.blades - done, hw_BatchSize - dwBatch);
+                            memcpy(c_storage + dwBatch * 4, piece.arr.data() + done * 4,
+                                   run * 4 * sizeof(Fvector4));
+                            if (c_ExData)
+                                memcpy(c_ExData + dwBatch, piece.ex.data() + done,
+                                       run * sizeof(Fvector4));
+                            dwBatch += run;
+                            done += run;
+                            if (dwBatch == hw_BatchSize) {
+                                // flush ( the walk's own lines below )
+                                Device.Statistic->RenderDUMP_DT_Count += dwBatch;
+                                u32 dwCNT_verts = dwBatch * Object.number_vertices;
+                                u32 dwCNT_prims = (dwBatch * Object.number_indices) / 3;
+                                RCache.Render(D3DPT_TRIANGLELIST, vOffset, 0, dwCNT_verts, iOffset,
+                                              dwCNT_prims);
+                                RCache.stat.r.s_details.add(dwCNT_verts);
+                                m_mt_blades += dwBatch;
+                                m_mt_draws++;
+
+                                // restart
+                                dwBatch = 0;
+
+                                //	Remap constants to memory directly ( as the walk below does )
+                                {
+                                    void* pVData;
+                                    RCache.get_ConstantDirect(
+                                        strArray, hw_BatchSize * sizeof(Fvector4) * 4, &pVData, 0, 0);
+                                    c_storage = (Fvector4*)pVData;
+                                }
+                                VERIFY(c_storage);
+                            }
+                        }
+                    }
+                    _vI = _vE;
+                }
+#endif
                 for (; _vI != _vE; _vI++) {
                     SlotItemVec* items = *_vI;
                     auto _iI = items->begin();
@@ -316,9 +635,22 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
                         float scale = Instance.scale_calculated;
 #endif
                         Fmatrix& M = Instance.mRotY;
+#if RENDER == R_R4
+                        // Edited by Ivan Danko, 2026-12-06: FPS plan step 8c - the blade's own axes across ( x, z )
+                        // take its width ( SlotItem::width_k, the far grass thinning ), its height axis ( y ) does
+                        // not; the other renders keep the lines below #else
+                        // Змінено (Ivan Danko, 2026-12-06): крок 8в плану FPS - власні поперечні осі травинки
+                        // ( x, z ) беруть її ширину ( SlotItem::width_k, проріджування далекої трави ), вісь висоти
+                        // ( y ) - ні; інші рендери лишають рядки після #else
+                        const float width = scale * Instance.width_k;
+                        c_storage[base + 0].set(M._11 * width, M._21 * scale, M._31 * width, M._41);
+                        c_storage[base + 1].set(M._12 * width, M._22 * scale, M._32 * width, M._42);
+                        c_storage[base + 2].set(M._13 * width, M._23 * scale, M._33 * width, M._43);
+#else
                         c_storage[base + 0].set(M._11 * scale, M._21 * scale, M._31 * scale, M._41);
                         c_storage[base + 1].set(M._12 * scale, M._22 * scale, M._32 * scale, M._42);
                         c_storage[base + 2].set(M._13 * scale, M._23 * scale, M._33 * scale, M._43);
+#endif
                         // RCache.set_ca(&*constArray, base+0, M._11*scale,	M._21*scale,
                         // M._31*scale,	M._41	);  RCache.set_ca(&*constArray, base+1, M._12*scale,
                         // M._22*scale,	M._32*scale,	M._42	);  RCache.set_ca(&*constArray,
@@ -348,6 +680,14 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
                             RCache.Render(D3DPT_TRIANGLELIST, vOffset, 0, dwCNT_verts, iOffset,
                                           dwCNT_prims);
                             RCache.stat.r.s_details.add(dwCNT_verts);
+#if RENDER == R_R4
+                            // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 - "cpu_frame_stats 1":
+                            // the blades and the draw calls
+                            // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS - "cpu_frame_stats 1":
+                            // травинки й виклики малювання
+                            m_mt_blades += dwBatch;
+                            m_mt_draws++;
+#endif
 
                             // restart
                             dwBatch = 0;
@@ -375,6 +715,14 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
                     RCache.Render(D3DPT_TRIANGLELIST, vOffset, 0, dwCNT_verts, iOffset,
                                   dwCNT_prims);
                     RCache.stat.r.s_details.add(dwCNT_verts);
+#if RENDER == R_R4
+                    // Edited by Ivan Danko, 2026-11-18: FPS plan step 3 - "cpu_frame_stats 1": the
+                    // blades and the draw calls
+                    // Змінено (Ivan Danko, 2026-11-18): крок 3 плану FPS - "cpu_frame_stats 1":
+                    // травинки й виклики малювання
+                    m_mt_blades += dwBatch;
+                    m_mt_draws++;
+#endif
                 }
             }
             // Clean up
@@ -396,15 +744,22 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
                 if (!ssfx_session_enable)
                     vis.clear();
                 else if (ps_ssfx_grass_shadows.x <= 0) {
+                    // Edited by Ivan Danko, 2026-12-07: with SSS the check box r__enable_grass_shadow decides whether grass
+                    // casts the sun's shadow; r2_sun_details no longer counts ( his decision: both grass ways draw grass
+                    // shadows up to the slider's reach ). So the rule below is the donor's one with r2_sun_details on: while
+                    // the sun is on the main view keeps the lists and the shadow pass that drew them empties them; without
+                    // the sun the main view empties them. Before, with r2_sun_details off the main view emptied them and the
+                    // sun's cascade 0 got no grass. A frame in which no pass empties them: details_clear ( DetailManager.cpp ).
+                    // Змінено (Ivan Danko, 2026-12-07): з SSS галочка r__enable_grass_shadow вирішує, чи кидає трава тінь
+                    // від сонця; r2_sun_details більше не враховується ( його рішення: обидва шляхи трави малюють тіні трави
+                    // до дальності повзунка ). Тож правило нижче - правило донора з увімкненим r2_sun_details: поки сонце є,
+                    // основний вид лишає списки, а прохід тіні, що їх намалював, спорожнює їх; без сонця їх спорожнює
+                    // основний вид. Раніше з вимкненим r2_sun_details основний вид спорожнював їх, і каскад 0 сонця не
+                    // отримував трави. Кадр, у якому їх не спорожнив жоден прохід: details_clear ( DetailManager.cpp ).
                     if (!psDeviceFlags2.test(rsGrassShadow) ||
-                        ((ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS) &&
-                          (RImplementation.PHASE_SMAP == RImplementation.phase)) // phase smap with shadows
-                         || (ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS) &&
-                             (RImplementation.PHASE_NORMAL == RImplementation.phase) &&
-                             (!RImplementation.is_sun())) // phase normal with shadows without sun
-                         || (!ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS) &&
-                             (RImplementation.PHASE_NORMAL == RImplementation.phase))
-                         )) // phase normal without shadows
+                        (RImplementation.PHASE_SMAP == RImplementation.phase) // phase smap with shadows
+                        || ((RImplementation.PHASE_NORMAL == RImplementation.phase) &&
+                            (!RImplementation.is_sun()))) // phase normal with shadows without sun
                         // Donor: clear_not_free(). std::vector::clear() keeps the capacity here.
                         vis.clear();
                 }

@@ -2,6 +2,7 @@
 #include "infernis_spawner_runtime.h"
 #include "infernis_spawner_catalog.h"
 #include "infernis_spawner_catalog_rules.h"
+#include "infernis_spawner_catalog_filter.h"
 #include "infernis_spawner_service.h"
 #include "infernis_spawner_world.h"
 #include "infernis_spawner_tools.h"
@@ -22,6 +23,7 @@ const CInifile* s_settings = nullptr;
 const CObjectFactory* s_factory = nullptr;
 u32 s_section_count = 0;
 bool s_ready = false;
+bool s_active_mp_sections = true;
 
 LPCSTR value(LPCSTR section, LPCSTR key) {
     if (!pSettings->line_exist(section, key))
@@ -53,10 +55,13 @@ void refresh() {
     if (!pSettings)
         return;
 
+    s_active_mp_sections = catalog_active_mp_sections();
     const CObjectFactory& factory = object_factory();
     s_factory = &factory;
     for (const CInifile::Sect* section : pSettings->sections()) {
         const LPCSTR name = section->Name.c_str();
+        if (!catalog_section_allowed(*pSettings, name, s_active_mp_sections))
+            continue;
         const xr_string class_id = unquoted_value(name, "class");
         // Unknown/temporary/non-inventory types never enter an inventory spawn list.
         if (class_id.empty() || class_id.size() > 8 ||
@@ -86,11 +91,13 @@ void refresh() {
             s_entries.push_back({name, inv_name, class_id, category});
     }
     s_ready = true;
-    Msg("* [infernis_spawner] catalog: %u inventory sections", static_cast<u32>(s_entries.size()));
+    Msg("* [infernis_spawner] catalog: %u inventory sections (active_mp_sections = %s)",
+        static_cast<u32>(s_entries.size()), s_active_mp_sections ? "true" : "false");
 }
 
 void ensure_catalog() {
     if (!s_ready || s_settings != pSettings || s_factory != g_object_factory ||
+        s_active_mp_sections != catalog_active_mp_sections() ||
         (pSettings && s_section_count != pSettings->section_count()))
         refresh();
 }

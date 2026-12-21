@@ -4,6 +4,7 @@
 #include "xrRender/Kinematics.h"
 #include "xrRender/KinematicsAnimated.h"
 #include "actor_defs.h"
+#include "player_hud_backpack.h"
 
 class player_hud;
 class CActorLegsController;
@@ -182,6 +183,7 @@ public:
 private:
     attachable_hud_item* m_controller_item;
     CActorLegsController* m_legs_controller;
+    CBackpackHudVisual m_backpack_hands;
 
     void UpdateHudProjection();
     void ApplyControllerHandTransform(const Fmatrix& controller_trans);
@@ -214,6 +216,26 @@ private:
     float m_default_viewport_near;
     bool m_viewport_near_override_active;
     attachable_hud_item* m_viewport_near_source;
+
+    // Written by Ivan Danko, 2026-12-10: Crowd F-1 ( plan step 3c, the FPS with many NPC ) - the HUD motion lengths
+    // of the sections without an item in m_pool ( an NPC's weapon; motion_length_light, player_hud.cpp ): per section,
+    // per asked alias - the MotionID found on the hands model m_model and the alias's speed, parsed as
+    // player_hud_motion_container::load parses them. Emptied when the hands change ( load ).
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-1 ( крок 3в плану, FPS з багатьма NPC ) - довжини рухів HUD для
+    // секцій без предмета в m_pool ( зброя NPC; motion_length_light, player_hud.cpp ): на секцію, на кожен запитаний
+    // псевдонім - MotionID, знайдений на моделі рук m_model, і швидкість псевдоніма, розібрані так, як їх розбирає
+    // player_hud_motion_container::load. Спорожнюються, коли змінюються руки ( load ).
+    struct hud_motion_length {
+        shared_str anim;        // the alias ( anm_* )
+        MotionID mid;           // the first motion found ( base, base1 .. base8 ); not valid: no such alias
+        float anim_speed = 1.f; // player_hud_motion::m_anim_speed
+    };
+    struct hud_motion_lengths {
+        shared_str sect;                      // the HUD section ( CHudItem::HudSection )
+        xr_vector<hud_motion_length> motions; // its aliases asked so far
+    };
+    xr_vector<hud_motion_lengths> m_motion_lengths;
+    u32 motion_length_light(const shared_str& anim_name, const shared_str& hud_name, const CMotionDef*& md);
 };
 
 extern player_hud* g_player_hud;

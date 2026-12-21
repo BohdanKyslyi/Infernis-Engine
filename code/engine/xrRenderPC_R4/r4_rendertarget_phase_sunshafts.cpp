@@ -39,8 +39,10 @@ void CRenderTarget::phase_sunshafts() {
 
     const u32 C = color_rgba(255, 255, 255, 255);
 
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
 
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -141,6 +143,10 @@ void CRenderTarget::phase_sunshafts() {
 
     RCache.set_Stencil(FALSE);
 
-    HW.pContext->CopyResource(rt_Generic_0->pTexture->surface_get(),
-                              dest_rt->pTexture->surface_get());
+    // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+    // reference that nothing released ( a leak each time this ran ); it is the same texture.
+    // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+    // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному виконанн≥ ); це та сама текстура.
+    HW.pContext->CopyResource(rt_Generic_0->pSurface,
+                              dest_rt->pSurface);
 }

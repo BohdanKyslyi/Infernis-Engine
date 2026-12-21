@@ -38,11 +38,13 @@ void CRenderTarget::phase_ssao() {
     fSSAOKernelSize /= tan(deg2rad(Device.fFOV));
 
     // Fill VB
-    float scale_X = float(Device.dwWidth) * 0.5f / float(TEX_jitter);
-    float scale_Y = float(Device.dwHeight) * 0.5f / float(TEX_jitter);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float scale_X = float(r4_scale_w()) * 0.5f / float(TEX_jitter);
+    float scale_Y = float(r4_scale_h()) * 0.5f / float(TEX_jitter);
 
-    float _w = float(Device.dwWidth) * 0.5f;
-    float _h = float(Device.dwHeight) * 0.5f;
+    float _w = float(r4_scale_w()) * 0.5f;
+    float _h = float(r4_scale_h()) * 0.5f;
 
     set_viewport(HW.pContext, _w, _h);
 
@@ -93,7 +95,9 @@ void CRenderTarget::phase_ssao() {
         // RCache.set_Stencil( FALSE, D3DCMP_EQUAL, 0x01, 0xff, 0 );
     }
 
-    set_viewport(HW.pContext, float(Device.dwWidth), float(Device.dwHeight));
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    set_viewport(HW.pContext, float(r4_scale_w()), float(r4_scale_h()));
 
     RCache.set_Stencil(FALSE);
 }
@@ -111,11 +115,13 @@ void CRenderTarget::phase_downsamp() {
     u_setrt(rt_half_depth, 0, 0, 0 /*HW.pBaseZB*/);
     FLOAT ColorRGBA[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     HW.pContext->ClearRenderTargetView(rt_half_depth->pRT, ColorRGBA);
-    u32 w = Device.dwWidth;
-    u32 h = Device.dwHeight;
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    u32 w = r4_scale_w();
+    u32 h = r4_scale_h();
 
     if (RImplementation.o.ssao_half_data) {
-        set_viewport(HW.pContext, float(Device.dwWidth) * 0.5f, float(Device.dwHeight) * 0.5f);
+        set_viewport(HW.pContext, float(r4_scale_w()) * 0.5f, float(r4_scale_h()) * 0.5f);
         w /= 2;
         h /= 2;
     }
@@ -151,5 +157,7 @@ void CRenderTarget::phase_downsamp() {
     }
 
     if (RImplementation.o.ssao_half_data)
-        set_viewport(HW.pContext, float(Device.dwWidth), float(Device.dwHeight));
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        set_viewport(HW.pContext, float(r4_scale_w()), float(r4_scale_h()));
 }

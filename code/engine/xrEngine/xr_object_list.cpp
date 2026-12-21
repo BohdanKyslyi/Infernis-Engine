@@ -10,6 +10,9 @@
 #include "../xrCore/net_utils.h"
 
 #include "CustomHUD.h"
+// Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the frame parts
+// Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - частини кадру
+#include "frame_parts.h"
 
 class fClassEQ {
     CLASS_ID cls;
@@ -184,6 +187,50 @@ void CObjectList::clear_crow_vec(Objects& o) {
     o.clear();
 }
 
+// Written by Ivan Danko, 2026-12-11: ruler C-7 "the destroy queue" ( used in the destroy block of Update below )
+// - the milliseconds of one tick, the 3 slowest objects kept ( the longest first ), the log lines
+// Створено (Ivan Danko, 2026-12-11): замір C-7 "черга знищення" ( у блоці знищення Update нижче ) - мілісекунди
+// одного тіку, 3 найповільніші об'єкти ( найдовший перший ), рядки журналу
+static double c7_ms_k() {
+    static const double k = [] {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        return 1000.0 / double(f.QuadPart);
+    }();
+    return k;
+}
+
+static void c7_top(u64* top_t, CObject** top_o, u64 ticks, CObject* o) {
+    for (int i = 0; i < 3; i++) {
+        if (ticks > top_t[i]) {
+            for (int j = 2; j > i; j--) {
+                top_t[j] = top_t[j - 1];
+                top_o[j] = top_o[j - 1];
+            }
+            top_t[i] = ticks;
+            top_o[i] = o;
+            return;
+        }
+    }
+}
+
+static void c7_print(const u64* t, u64 end, const u32* n, const u64* top_t, const shared_str* name,
+                     const shared_str* sect) {
+    const double k = c7_ms_k();
+    const double all = double(end - t[0]) * k;
+    if (all < 5.0)
+        return;
+    Msg("~ Destroy queue this frame ( ruler C-7 ): %u objects, %.1f ms = relcase active %.1f ( %u objects ) | "
+        "relcase sleeping %.1f ( %u ) | sound %.1f | callbacks + HUD %.1f ( %u callbacks ) | net_Destroy + "
+        "Destroy %.1f",
+        n[0], all, double(t[1] - t[0]) * k, n[1], double(t[2] - t[1]) * k, n[2], double(t[3] - t[2]) * k,
+        double(t[4] - t[3]) * k, n[3], double(end - t[4]) * k);
+    Msg("~   slowest relcase over the queue: %s ( %s ) %.2f ms | %s ( %s ) %.2f ms | %s ( %s ) %.2f ms",
+        name[0].size() ? name[0].c_str() : "-", sect[0].size() ? sect[0].c_str() : "-", double(top_t[0]) * k,
+        name[1].size() ? name[1].c_str() : "-", sect[1].size() ? sect[1].c_str() : "-", double(top_t[1]) * k,
+        name[2].size() ? name[2].c_str() : "-", sect[2].size() ? sect[2].c_str() : "-", double(top_t[2]) * k);
+}
+
 void CObjectList::Update(bool bForce) {
     if (!Device.Paused() || bForce) {
         // Clients
@@ -241,8 +288,21 @@ void CObjectList::Update(bool bForce) {
                 (*i)->dwFrame_AsCrow = u32(-1);
             }
 
-            for (CObject** i = b; i != e; ++i)
-                SingleUpdate(*i);
+            // Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the objects' update as a part,
+            // each object's time for the slowest one of the frame
+            // Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - оновлення об'єктів як частина,
+            // час кожного об'єкта для найповільнішого за кадр
+            if (ps_cpu_frame_stats) {
+                frame_part_scope fp_objects(FP_OBJECTS);
+                for (CObject** i = b; i != e; ++i) {
+                    const u64 fp_object_start = frame_part_now();
+                    SingleUpdate(*i);
+                    frame_stats_object(1, frame_part_now() - fp_object_start, *(*i)->cName());
+                }
+            } else {
+                for (CObject** i = b; i != e; ++i)
+                    SingleUpdate(*i);
+            }
 
             Device.Statistic->UpdateClient.End();
         }
@@ -250,17 +310,47 @@ void CObjectList::Update(bool bForce) {
 
     // Destroy
     if (!destroy_queue.empty()) {
+        // Written by Ivan Danko, 2026-12-11: ruler C-7 "the destroy queue" ( c7_* above; only while
+        // "cpu_frame_stats 1" ) - the time of each part below, the counts and the 3 objects whose net_Relcase over
+        // the whole queue took the longest, printed when the queue took 5 ms or more ( the freezes when NPCs die:
+        // the death scripts destroy the items of the bodies ). The work below is unchanged.
+        // Створено (Ivan Danko, 2026-12-11): замір C-7 "черга знищення" ( c7_* вище; лише поки "cpu_frame_stats 1" )
+        // - час кожної частини нижче, кількості й 3 об'єкти, чий net_Relcase по всій черзі тривав найдовше;
+        // друкується, коли черга забрала 5 мс або більше ( фризи, коли гинуть NPC: скрипти смерті знищують предмети
+        // тіл ). Робота нижче не змінюється.
+        const bool c7_on = ps_cpu_frame_stats != 0;
+        u64 c7_t[5] = {};
+        u64 c7_top_t[3] = {};
+        CObject* c7_top_o[3] = {};
+        const u32 c7_n[4] = {u32(destroy_queue.size()), u32(objects_active.size()), u32(objects_sleeping.size()),
+                             u32(m_relcase_callbacks.size())};
+        if (c7_on)
+            c7_t[0] = frame_part_now();
         // Info
-        for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++)
+        for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++) {
+            const u64 c7_o = c7_on ? frame_part_now() : 0;
             for (int it = destroy_queue.size() - 1; it >= 0; it--) {
                 (*oit)->net_Relcase(destroy_queue[it]);
             }
-        for (Objects::iterator oit = objects_sleeping.begin(); oit != objects_sleeping.end(); oit++)
+            if (c7_on)
+                c7_top(c7_top_t, c7_top_o, frame_part_now() - c7_o, *oit);
+        }
+        if (c7_on)
+            c7_t[1] = frame_part_now();
+        for (Objects::iterator oit = objects_sleeping.begin(); oit != objects_sleeping.end(); oit++) {
+            const u64 c7_o = c7_on ? frame_part_now() : 0;
             for (int it = destroy_queue.size() - 1; it >= 0; it--)
                 (*oit)->net_Relcase(destroy_queue[it]);
+            if (c7_on)
+                c7_top(c7_top_t, c7_top_o, frame_part_now() - c7_o, *oit);
+        }
+        if (c7_on)
+            c7_t[2] = frame_part_now();
 
         for (int it = destroy_queue.size() - 1; it >= 0; it--)
             Sound->object_relcase(destroy_queue[it]);
+        if (c7_on)
+            c7_t[3] = frame_part_now();
 
         RELCASE_CALLBACK_VEC::iterator It = m_relcase_callbacks.begin();
         RELCASE_CALLBACK_VEC::iterator Ite = m_relcase_callbacks.end();
@@ -272,6 +362,20 @@ void CObjectList::Update(bool bForce) {
                 (*It).m_Callback(*dIt);
                 g_hud->net_Relcase(*dIt);
             }
+        }
+
+        // Written by Ivan Danko, 2026-12-11: ruler C-7 - the names of the 3 slowest are read here, before the
+        // destroy below ( one of them can be in the queue )
+        // Створено (Ivan Danko, 2026-12-11): замір C-7 - імена 3 найповільніших читаються тут, до знищення нижче
+        // ( один з них може бути в черзі )
+        shared_str c7_name[3], c7_sect[3];
+        if (c7_on) {
+            c7_t[4] = frame_part_now();
+            for (int i = 0; i < 3; i++)
+                if (c7_top_o[i]) {
+                    c7_name[i] = c7_top_o[i]->cName();
+                    c7_sect[i] = c7_top_o[i]->cNameSect();
+                }
         }
 
         // Destroy
@@ -287,6 +391,8 @@ void CObjectList::Update(bool bForce) {
             Destroy(O);
         }
         destroy_queue.clear();
+        if (c7_on)
+            c7_print(c7_t, frame_part_now(), c7_n, c7_top_t, c7_name, c7_sect);
     }
 }
 

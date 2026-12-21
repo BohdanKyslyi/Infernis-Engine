@@ -31,6 +31,21 @@
 		<legend x="46" y="658" width="236" height="24">
 			<text font="letterica16" r="140" g="140" b="140" align="l" vert_align="c">ui_sss_legend</text>
 		</legend>
+		<!-- The "Presets" list - Ivan Danko, 2026-12-02 ( ui_sss_menu.script, ui_sss_presets.script ).
+		     Where Ivan Danko pointed on his screenshot of 2026-12-02: left of "All defaults", a little
+		     higher than the buttons. The list opens downwards ( 20 + 4 x 18 ): at y 640 it ends at 766
+		     of the 768 of the screen; on the buttons' row ( 656 ) "Ultra" would be off the screen.
+		     Список «Пресети» - Ivan Danko, 2026-12-02. Там, де Ivan Danko показав на своєму знімку
+		     екрана 2026-12-02: ліворуч від «Усі типові», трохи вище за кнопки. Список відкривається
+		     вниз ( 20 + 4 x 18 ): на y 640 він закінчується на 766 з 768 екрана; у ряду кнопок ( 656 )
+		     «Ультра» вийшов би за екран. -->
+		<presets x="184" y="640" width="102" height="20" list_length="4" always_show_scroll="0">
+			<list_font r="170" g="170" b="170" font="letterica16"/>
+			<text_color>
+				<e r="170" g="170" b="170"/>
+				<d r="70" g="70" b="70"/>
+			</text_color>
+		</presets>
 		<btn_reset_all x="292" y="656" width="135" height="26">
 			<text font="letterica18" align="c">ui_sss_reset_all</text>
 			<texture>ui_inGame2_Mp_bigbuttone</texture>
@@ -460,6 +475,12 @@
 		<t_cas_size_3 x="306" y="7" width="200" height="16" step="1">
 			<options_item entry="ssfx_ui_cas_size_3" group="mm_opt_sss_shw_cascades"/>
 		</t_cas_size_3>
+		<!-- Ivan Danko, 2026-12-07: grass shadows on / off ( his request ), r__enable_grass_shadow -->
+		<!-- Ivan Danko, 2026-12-07: тіні від трави увімк. / вимк. ( на його прохання ), r__enable_grass_shadow -->
+		<k_grass_shw_enable x="293" y="0" width="44" height="29">
+			<texture>ui_inGame2_checkbox</texture>
+			<options_item entry="r__enable_grass_shadow" group="mm_opt_sss_shw_cascades"/>
+		</k_grass_shw_enable>
 		<c_cas_grass_shw_quality x="8" y="3" width="248" height="24">
 			<text font="letterica16" align="l" vert_align="c" complex_mode="1"/>
 			<text_color>
@@ -687,7 +708,7 @@
 		<t_water_ssr_res x="306" y="7" width="200" height="16" step="0.5" invert="1">
 			<options_item entry="ssfx_ui_water_ssr_res" group="mm_opt_sss_water"/>
 		</t_water_ssr_res>
-		<l_water_parallax_quality x="306" y="5" width="156" height="20" list_length="4" always_show_scroll="0">
+		<l_water_parallax_quality x="306" y="5" width="156" height="20" list_length="3" always_show_scroll="0">
 			<options_item entry="ssfx_ui_water_parallax_quality" group="mm_opt_sss_water" depend="restart"/>
 			<list_font r="170" g="170" b="170" font="letterica16"/>
 			<text_color>
@@ -889,5 +910,10 @@
 		<t_x_grass_dist x="306" y="7" width="200" height="16" step="2">
 			<options_item entry="r__detail_radius" group="mm_opt_sss_x"/>
 		</t_x_grass_dist>
+		<!-- Ivan Danko, 2026-12-10: the "Optimization and FPS" switch, no options_item ( ui_sss_fps_switch.script ) -->
+		<!-- Ivan Danko, 2026-12-10: вимикач «Оптимізація та FPS», без options_item ( ui_sss_fps_switch.script ) -->
+		<k_fps_switch x="293" y="0" width="44" height="29">
+			<texture>ui_inGame2_checkbox</texture>
+		</k_fps_switch>
 	</rows>
 </w>

@@ -21,6 +21,14 @@
 
 #include "dxRenderDeviceRender.h"
 
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR sub-pixel shift for ssfx_jitter
+// ( xrRenderPC_R4\r4_fsr3_frame.h ).
+// Створено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - субпіксельний зсув FSR для ssfx_jitter
+// ( xrRenderPC_R4\r4_fsr3_frame.h ).
+bool r4_fsr3_frame_jitter(float* clip_x, float* clip_y);
+#endif
+
 // matrices
 #define BIND_DECLARE(xf)                                                 \
     \
@@ -291,8 +299,17 @@ static cl_hemi_color binder_hemi_color;
 
 static class cl_screen_res : public R_constant_setup {
     virtual void setup(R_constant* C) {
+#if RENDER == R_R4
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h ): the
+        // render size before the upscaler, the display size after it
+        // Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розмір фази кадру ( r4_scale.h ): розмір рендера
+        // до апскейлера, розмір виводу після нього
+        RCache.set_c(C, (float)r4_scale_w(), (float)r4_scale_h(), 1.0f / (float)r4_scale_w(),
+                     1.0f / (float)r4_scale_h());
+#else
         RCache.set_c(C, (float)RDEVICE.dwWidth, (float)RDEVICE.dwHeight,
                      1.0f / (float)RDEVICE.dwWidth, 1.0f / (float)RDEVICE.dwHeight);
+#endif
     }
 } binder_screen_res;
 
@@ -407,6 +424,18 @@ class ssfx_es_water : public R_constant_setup {
     virtual void setup(R_constant* C) { RCache.set_c(C, ps_ssfx_es_water); }
 };
 static ssfx_es_water binder_ssfx_es_water;
+
+// Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap switch ( the console command
+// ssfx_es_tonemap, xrRender_console.cpp ): x = 0 or 1, for the Screen Space Shaders half of
+// common_functions.h and the exposure passes ( bloom_build.ps, bloom_luminance_1/2/3.ps ).
+// Створено (Ivan Danko, 2026-12-03): перемикач тонмапінгу Enhanced Shaders ( консольна команда
+// ssfx_es_tonemap, xrRender_console.cpp ): x = 0 або 1, для половини Screen Space Shaders у
+// common_functions.h і проходів експозиції ( bloom_build.ps, bloom_luminance_1/2/3.ps ).
+extern int ps_ssfx_es_tonemap;
+class ssfx_es_tonemap : public R_constant_setup {
+    virtual void setup(R_constant* C) { RCache.set_c(C, (float)ps_ssfx_es_tonemap, 0.f, 0.f, 0.f); }
+};
+static ssfx_es_tonemap binder_ssfx_es_tonemap;
 #endif
 
 class ssfx_is_underground : public R_constant_setup {
@@ -623,6 +652,16 @@ class ssfx_jitter : public R_constant_setup {
 #if RENDER == R_R4
         // NOT IN MONOLITH ( user 2026-10-23 ): no TAA jitter, the lamps flickered with it.
         // ssfx_jitter.xy stays zero; the donor's jitter is the #else branch.
+        // Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - only while FSR runs ( console
+        // r__upscaler ) the frame gets the FSR sub-pixel shift ( xrRenderPC_R4\r4_fsr3_frame.cpp );
+        // ssfx_taa.y does not scale it. Without FSR the shift stays zero, as above.
+        // Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - лише поки працює FSR ( консоль
+        // r__upscaler ) кадр отримує субпіксельний зсув FSR ( xrRenderPC_R4\r4_fsr3_frame.cpp );
+        // ssfx_taa.y його не масштабує. Без FSR зсув лишається нульовим, як вище.
+        if (r4_fsr3_frame_jitter(&JitterX, &JitterY)) {
+            RCache.set_c(C, JitterX, JitterY, ps_ssfx_taa.x, ps_ssfx_taa.w);
+            return;
+        }
 #else
         if (ps_ssfx_taa.x > 0 && RImplementation.o.ssfx_taa) {
             static Fvector2 TAA_Offset[4] = { { 0.0f, -1.0f }, { -1.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f } };
@@ -813,6 +852,9 @@ void CBlender_Compile::SetMapping() {
     r_Constant("ssfx_es_light", &binder_ssfx_es_light);
     r_Constant("ssfx_es_flora", &binder_ssfx_es_flora);
     r_Constant("ssfx_es_water", &binder_ssfx_es_water);
+    // Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap switch ( see above )
+    // Створено (Ivan Danko, 2026-12-03): перемикач тонмапінгу Enhanced Shaders ( див. вище )
+    r_Constant("ssfx_es_tonemap", &binder_ssfx_es_tonemap);
 #endif
     r_Constant("ssfx_is_underground", &binder_ssfx_is_underground);
     r_Constant("ssfx_wetsurfaces_1", &binder_ssfx_wetsurfaces_1);

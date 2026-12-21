@@ -82,6 +82,26 @@ public:
     virtual IRenderVisual* dcast_RenderVisual() = 0;
     virtual IKinematicsAnimated* dcast_PKinematicsAnimated() = 0;
 
+    // Written by Ivan Danko, 2026-12-17: this skeleton's bone lock for the game code off the main thread. With
+    // "mt_scheduler" 1 / 2 the scheduled updates run on the secondary thread while the main thread draws and
+    // calculates the bones; the render holds this lock while it calculates this skeleton ( R4: the skeleton's own
+    // lock, with "r__mt_bones 0" the one lock of all skeletons first; R1-R3: the one lock of all skeletons ), so the
+    // bone callbacks, their params and the animation blends do not change under the calculation. A thread that holds
+    // no skeleton lock waits for it; a thread that holds one only tries ( two threads never wait for each other ):
+    // false = not locked, one log line a session. mt_bones_unlock only after a true; mt_bones_scope below does both.
+    // Monolith MT has a lock here too ( Include\xrRender\Kinematics.h:26 UCalc_Mutex ), but its game code takes it
+    // only for some reads of the bones.
+    // Створено (Ivan Danko, 2026-12-17): замок кісток цього скелета для коду гри поза головним потоком. З
+    // "mt_scheduler" 1 / 2 оновлення за розкладом ідуть у другому потоці, поки головний потік малює й рахує кістки;
+    // рендер тримає цей замок, поки рахує цей скелет ( R4: власний замок скелета, з "r__mt_bones 0" спершу один замок
+    // усіх скелетів; R1-R3: один замок усіх скелетів ), тож зворотні виклики кісток, їхні параметри й суміші анімацій
+    // не змінюються під час розрахунку. Потік, що не тримає жодного замка скелета, чекає на нього; потік, що тримає
+    // замок, лише пробує ( два потоки ніколи не чекають один на одного ): false = не заблоковано, один рядок журналу
+    // за сесію. mt_bones_unlock - лише після true; mt_bones_scope нижче робить обидва. Monolith MT теж має тут замок
+    // ( Include\xrRender\Kinematics.h:26 UCalc_Mutex ), але його код гри бере його лише для деяких читань кісток.
+    virtual bool mt_bones_lock() = 0;
+    virtual void mt_bones_unlock() = 0;
+
 // debug
 #ifdef DEBUG
     virtual void DebugRender(Fmatrix& XFORM) = 0;
@@ -90,5 +110,23 @@ public:
 };
 
 IC IKinematics* PKinematics(IRenderVisual* V) { return V ? V->dcast_PKinematics() : 0; }
+
+// Written by Ivan Danko, 2026-12-17: IKinematics::mt_bones_lock for the time of a scope ( a null skeleton = nothing )
+// Створено (Ivan Danko, 2026-12-17): IKinematics::mt_bones_lock на час області ( порожній скелет = нічого )
+class mt_bones_scope {
+    IKinematics* m_kinematics;
+    bool m_locked;
+
+public:
+    explicit mt_bones_scope(IKinematics* kinematics)
+        : m_kinematics(kinematics), m_locked(kinematics ? kinematics->mt_bones_lock() : false) {}
+    ~mt_bones_scope() {
+        if (m_locked)
+            m_kinematics->mt_bones_unlock();
+    }
+    bool locked() const { return m_locked; }
+    mt_bones_scope(const mt_bones_scope&) = delete;
+    mt_bones_scope& operator=(const mt_bones_scope&) = delete;
+};
 
 #endif //	Kinematics_included

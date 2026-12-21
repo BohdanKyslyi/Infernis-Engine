@@ -3,6 +3,9 @@
 #pragma once
 
 #include "..\xrServerEntities\gametype_chooser.h"
+// Written by Ivan Danko, 2026-12-05: FPS plan step 4e - the lock of the new particles' list ( std::mutex )
+// Створено (Ivan Danko, 2026-12-05): крок 4ґ плану FPS - замок списку нових частинок ( std::mutex )
+#include <mutex>
 #ifndef _EDITOR
 #include "Environment.h"
 #include "IGame_ObjectPool.h"
@@ -182,6 +185,24 @@ public:
         float pda_psy_influence;
         float pda_displaybrightness;
     } pda_shader_data;
+
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the list of
+    // new particles ( donor IGame_Persistent.h ps_active_deffer ). While the DX11 render's particle worker is on
+    // ( g_ps_worker_post below ), a new particle goes here, not into ps_active: the worker may walk ps_active at
+    // that time. UpdateParticles moves the list into ps_active on the main thread when the worker starts ( the
+    // donor: device.cpp UpdateParticles ). The lock is ours ( his choice 2026-12-05 ): in this engine particles
+    // may be made by two threads ( the main one and the secondary one, "mt_object_handler" ); the donor has
+    // none. At the end of the class, so the members above keep their offsets for the other renders.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - список нових
+    // частинок ( ps_active_deffer з IGame_Persistent.h донора ). Поки потік частинок рендера DX11 увімкнений
+    // ( g_ps_worker_post нижче ), нова частинка йде сюди, а не в ps_active: потік у цей час може обходити
+    // ps_active. UpdateParticles переносить список у ps_active в головному потоці, коли потік стартує ( у донора -
+    // device.cpp UpdateParticles ). Замок - наш ( його вибір 2026-12-05 ): у цьому рушії частинки можуть
+    // створювати два потоки ( головний і другий, "mt_object_handler" ); у донора замка немає. Наприкінці класу,
+    // тож члени вище зберігають свої зміщення для інших рендерів.
+    xr_vector<CPS_Instance*> ps_active_deffer;
+    std::mutex ps_active_deffer_lock;
+    void UpdateParticles();
 };
 
 class IMainMenu {
@@ -194,4 +215,21 @@ public:
 };
 
 extern ENGINE_API IGame_Persistent* g_pGamePersistent;
+
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4e - the two entries of
+// the DX11 render's particle worker ( the donor: Device.ParticleWorkerCallback and secondary_tasks.wait,
+// device.cpp ). Two plain pointers here, not new members of CRenderDevice: the other renders and modules keep
+// their layout of the device. xrRenderPC_R4\r4_R_render.cpp sets them while the DX11 render lives ( r4.cpp
+// create / destroy ); nullptr = not set ( the other renders ): everything as before. post: device.cpp after the
+// frame update ( the new particles go into ps_active, the worker starts ); join: the worker is done ( the
+// render's transparent pass, the end of the frame, destroy_particles ).
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4ґ плану FPS - два входи потоку
+// частинок рендера DX11 ( у донора - Device.ParticleWorkerCallback і secondary_tasks.wait, device.cpp ). Тут два
+// звичайні вказівники, а не нові члени CRenderDevice: інші рендери й модулі зберігають своє розташування полів
+// пристрою. xrRenderPC_R4\r4_R_render.cpp задає їх, поки живе рендер DX11 ( r4.cpp create / destroy ); nullptr =
+// не задано ( інші рендери ): усе як раніше. post: device.cpp після оновлення кадру ( нові частинки йдуть у
+// ps_active, потік стартує ); join: потік закінчив ( прозорий прохід рендера, кінець кадру, destroy_particles ).
+typedef void ps_worker_fn();
+ENGINE_API extern ps_worker_fn* g_ps_worker_post;
+ENGINE_API extern ps_worker_fn* g_ps_worker_join;
 #endif // IGame_PersistentH

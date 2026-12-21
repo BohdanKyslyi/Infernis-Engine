@@ -7,6 +7,11 @@
 #include "xrRender/Kinematics.h"
 
 extern std::recursive_mutex UCalc_Mutex;
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-11: step 1.3 "r__mt_bones" - std::atomic for CKinematics::r4_mtb_ready below
+// Створено (Ivan Danko, 2026-12-11): крок 1.3 "r__mt_bones" - std::atomic для CKinematics::r4_mtb_ready нижче
+#include <atomic>
+#endif
 
 // refs
 class CKinematics;
@@ -244,6 +249,25 @@ public:
     // Main functionality
     virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton
     void CalculateBones_Invalidate();
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-11: step 1.3 "r__mt_bones" ( SkeletonRigid.cpp ) - this skeleton's own lock; the
+    // frame its bones are ready for ( written after the whole calculation ); a visual callback the bones phase left
+    // for the main thread; the frame the deferred pass's drawing last asked for its bones; the steps of the phase
+    // ( r4_R_render.cpp )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.3 "r__mt_bones" ( SkeletonRigid.cpp ) - власний замок цього скелета;
+    // кадр, для якого його кістки готові ( пишеться після всього розрахунку ); візуальний зворотний виклик, який фаза
+    // кісток залишила основному потоку; кадр, у якому малювання відкладеного проходу востаннє просило його кістки;
+    // кроки фази ( r4_R_render.cpp )
+    std::recursive_mutex r4_mtb_lock;
+    std::atomic<u32> r4_mtb_ready{ 0 };
+    bool r4_mtb_pending = false;
+    u32 r4_mtb_seen = 0;         // the main thread only
+    bool r4_mtb_ready_now();     // this frame's bones are calculated and finished
+    void r4_mtb_prepare();       // the main thread, before the phase: this frame's animations
+    void r4_mtb_calc();          // a task worker: the bones of the phase
+    void r4_mtb_finish();        // the main thread, after the phase: the visual callback, then "ready"
+    void r4_mtb_finish_locked(); // the same, under r4_mtb_lock
+#endif
     void Callback(UpdateCallback C, void* Param) {
         Update_Callback = C;
         Update_Callback_Param = Param;
@@ -257,6 +281,13 @@ public:
 
     virtual UpdateCallback GetUpdateCallback() { return Update_Callback; }
     virtual void* GetUpdateCallbackParam() { return Update_Callback_Param; }
+
+    // Written by Ivan Danko, 2026-12-17: this skeleton's bone lock for the game code off the main thread
+    // ( IKinematics::mt_bones_lock, SkeletonRigid.cpp )
+    // Створено (Ivan Danko, 2026-12-17): замок кісток цього скелета для коду гри поза головним потоком
+    // ( IKinematics::mt_bones_lock, SkeletonRigid.cpp )
+    virtual bool mt_bones_lock();
+    virtual void mt_bones_unlock();
 
 // debug
 #ifdef DEBUG

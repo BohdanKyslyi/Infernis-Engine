@@ -3,6 +3,12 @@
 #include "xrEngine/environment.h"
 
 #include "xrRenderCommon/dxEnvironmentRender.h"
+// Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the render parts
+// «м≥нено (Ivan Danko, 2026-11-14): пункт 9 "повний зам≥р" - частини рендеру
+#include "r4_frame_parts.h"
+// Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR frame hook-up ( r4_fsr3_frame.h )
+// —творено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - п≥дключенн€ FSR до кадру ( r4_fsr3_frame.h )
+#include "r4_fsr3_frame.h"
 
 #define STENCIL_CULL 0
 
@@ -63,6 +69,15 @@ void CRenderTarget::phase_combine() {
         } else if (RImplementation.o.ssao_blur_on)
             phase_ssao();
     }
+    // Written by Ivan Danko, 2026-12-06: the new frame system, stage 1 "the measurement by group" ( r4_frame_parts.h ):
+    // the screen passes of the AO+IL, combine and post parts get a GPU sub-part mark each, right after the pass, so the
+    // log shows what each pass costs ( "cpu_frame_stats 1", the main view only ). A pass that does not run this frame
+    // sets no mark: the next mark of its part takes the time. Only measured: the work is the same.
+    // —творено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 "зам≥р за групами" ( r4_frame_parts.h ): екранн≥
+    // проходи частин AO+IL, combine ≥ post отримують кожен свою м≥тку п≥дчастини GPU одразу п≥сл€ проходу, тож журнал
+    // показуЇ ц≥ну кожного проходу ( "cpu_frame_stats 1", лише основний вид ). ѕрох≥д, €кий у цьому кадр≥ не йде, не
+    // ставить м≥тки: його час бере наступна м≥тка його частини. Ћише зам≥р: робота та сама.
+    r4_gpu_sub_mark("stock AO");
 
     // Save previus and current matrices
     Fvector2 m_blur_scale;
@@ -96,13 +111,24 @@ void CRenderTarget::phase_combine() {
         if (RImplementation.o.ssfx_ao && ps_ssfx_ao.y > 0) {
             ssfx_PrevPos_Requiered = true;
             phase_ssfx_ao();
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS AO");
         }
 
         if (RImplementation.o.ssfx_il && ps_ssfx_il.y > 0) {
             ssfx_PrevPos_Requiered = true;
             phase_ssfx_il();
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS IL");
         }
     }
+    // Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the ambient occlusion and the
+    // indirect light end here
+    // «м≥нено (Ivan Danko, 2026-11-14): пункт 9 "повний зам≥р" - тут зак≥нчуютьс€ зат≥ненн€
+    // навколишнього св≥тла й непр€ме св≥тло
+    r4_frame_parts_mark(R4P_AO_IL);
 
     FLOAT ColorRGBA[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     // low/hi RTs
@@ -133,6 +159,9 @@ void CRenderTarget::phase_combine() {
         //	Igor: Render clouds before compine without Z-test
         //	to avoid siluets. HOwever, it's a bit slower process.
         g_pGamePersistent->Environment().RenderClouds();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("sky + clouds");
 
         //	Moved to shader!
         // RCache.set_Z(TRUE);
@@ -222,8 +251,10 @@ void CRenderTarget::phase_combine() {
         */
 
         // Fill VB
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
-        float scale_Y = float(Device.dwHeight) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
+        float scale_Y = float(r4_scale_h()) / float(TEX_jitter);
 
         // Fill vertex buffer
         FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);
@@ -286,21 +317,34 @@ void CRenderTarget::phase_combine() {
             RCache.set_Stencil(FALSE, D3DCMP_EQUAL, 0x01, 0xff, 0);
         }
     }
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("combine 1");
 
     // Copy previous rt
+    // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+    // reference that nothing released ( a leak each time this copy ran ); it is the same texture.
+    // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+    // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному коп≥юванн≥ ); це та сама текстура.
     if (RImplementation.o.ssfx_core) {
         if (!RImplementation.o.dx10_msaa)
-            HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(),
-                                      rt_Generic_0->pTexture->surface_get());
+            HW.pContext->CopyResource(rt_Generic_temp->pSurface,
+                                      rt_Generic_0->pSurface);
         else
-            HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(),
-                                      rt_Generic_0_r->pTexture->surface_get());
+            HW.pContext->CopyResource(rt_Generic_temp->pSurface,
+                                      rt_Generic_0_r->pSurface);
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("scene copy");
 
         // Screen space reflections. Reads the scene copy made just above, and ends by writing
         // the reflections back into the generic RT the forward pass picks up next.
         if (RImplementation.o.ssfx_ssr && !Device.scopeLensPass) {
             ssfx_PrevPos_Requiered = true;
             phase_ssfx_ssr();
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS SSR");
         }
 
         // Water reflections. The water surfaces are drawn once at reduced resolution into their
@@ -312,8 +356,10 @@ void CRenderTarget::phase_combine() {
 
             u_setrt(rt_ssfx_temp, 0, 0, 0);
 
-            float w = float(Device.dwWidth);
-            float h = float(Device.dwHeight);
+            // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+            // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+            float w = float(r4_scale_w());
+            float h = float(r4_scale_h());
 
             // Render Scale
             set_viewport_size(HW.pContext, w / ps_ssfx_water.x, h / ps_ssfx_water.x);
@@ -326,14 +372,21 @@ void CRenderTarget::phase_combine() {
             set_viewport_size(HW.pContext, w, h);
 
             // Save Frame
-            HW.pContext->CopyResource(rt_ssfx_water->pTexture->surface_get(),
-                                      rt_ssfx_temp->pTexture->surface_get());
+            // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+            // reference that nothing released ( a leak each time this copy ran ); it is the same texture.
+            // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+            // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному коп≥юванн≥ ); це та сама текстура.
+            HW.pContext->CopyResource(rt_ssfx_water->pSurface,
+                                      rt_ssfx_temp->pSurface);
 
             // Water SSR Blur
             phase_ssfx_water_blur();
 
             // Water waves
             phase_ssfx_water_waves();
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS water reflections");
         }
     }
 
@@ -349,10 +402,16 @@ void CRenderTarget::phase_combine() {
     // installed )
     RCache.set_xform_world(Fidentity);
     RImplementation.r_dsgraph_render_water();
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("water");
 
     {
         if (RImplementation.o.ssfx_rain) {
             phase_ssfx_rain(); // Render a small color buffer to do the refraction and more
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS rain");
 
             if (!RImplementation.o.dx10_msaa)
                 u_setrt(rt_Generic_0, 0, rt_ssfx_motion_vectors, HW.pBaseZB);
@@ -364,17 +423,33 @@ void CRenderTarget::phase_combine() {
         // ( render_forward, r4_R_render.cpp ).
         if (RImplementation.o.ssfx_core)
             g_pGamePersistent->Environment().RenderLast(); // rain/thunder-bolts
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("rain + thunderbolts");
     }
 
     // Update rt_Generic_temp ( rain and water ). The buffer exists only with the core installed.
+    // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+    // reference that nothing released ( a leak each time this copy ran ); it is the same texture.
+    // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+    // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному коп≥юванн≥ ); це та сама текстура.
     if (RImplementation.o.ssfx_core && RImplementation.o.ssfx_glass) {
         if (!RImplementation.o.dx10_msaa)
-            HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(),
-                                      rt_Generic_0->pTexture->surface_get());
+            HW.pContext->CopyResource(rt_Generic_temp->pSurface,
+                                      rt_Generic_0->pSurface);
         else
-            HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(),
-                                      rt_Generic_0_r->pTexture->surface_get());
+            HW.pContext->CopyResource(rt_Generic_temp->pSurface,
+                                      rt_Generic_0_r->pSurface);
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("glass copy");
     }
+
+    // Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the combine, the reflections and
+    // the water end here
+    // «м≥нено (Ivan Danko, 2026-11-14): пункт 9 "повний зам≥р" - тут зак≥нчуютьс€ поЇднанн€,
+    // в≥дбитт€ й вода
+    r4_frame_parts_mark(R4P_COMBINE);
 
     // Forward rendering
     {
@@ -393,6 +468,10 @@ void CRenderTarget::phase_combine() {
         if (g_pGamePersistent && !Device.scopeLensPass)
             g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
     }
+    // Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the transparent geometry ends here
+    // «м≥нено (Ivan Danko, 2026-11-14): пункт 9 "повний зам≥р" - тут зак≥нчуЇтьс€ прозора
+    // геометр≥€
+    r4_frame_parts_mark(R4P_TRANSPARENT);
 
     //	Igor: for volumetric lights
     //	combine light volume here
@@ -405,22 +484,51 @@ void CRenderTarget::phase_combine() {
         if (m_bHasActiveVolumetric)
             phase_combine_volumetric();
     }
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("volumetric light");
 
     // Perform blooming filter and distortion if needed
     RCache.set_Stencil(FALSE);
 
     if (RImplementation.o.dx10_msaa) {
         // we need to resolve rt_Generic_1 into rt_Generic_1_r
-        HW.pContext->ResolveSubresource(rt_Generic_1->pTexture->surface_get(), 0,
-                                        rt_Generic_1_r->pTexture->surface_get(), 0,
+        // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+        // reference that nothing released ( a leak each time this ran ); it is the same texture.
+        // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+        // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному виконанн≥ ); це та сама текстура.
+        HW.pContext->ResolveSubresource(rt_Generic_1->pSurface, 0,
+                                        rt_Generic_1_r->pSurface, 0,
                                         DXGI_FORMAT_R8G8B8A8_UNORM);
-        HW.pContext->ResolveSubresource(rt_Generic_0->pTexture->surface_get(), 0,
-                                        rt_Generic_0_r->pTexture->surface_get(), 0,
+        HW.pContext->ResolveSubresource(rt_Generic_0->pSurface, 0,
+                                        rt_Generic_0_r->pSurface, 0,
                                         DXGI_FORMAT_R8G8B8A8_UNORM);
     }
 
+    // Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - FSR ( console r__upscaler ) works on the
+    // finished scene here, before the bloom, the screen-space stage and the final combine: every pass
+    // below reads the FSR frame from rt_Generic_0. Not in the 3D scope lens pass and not under the menu.
+    // —творено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - FSR ( консоль r__upscaler ) обробл€Ї
+    // готову сцену тут, до блуму, екранного етапу ≥ ф≥нального поЇднанн€: кожен прох≥д нижче читаЇ
+    // кадр FSR з rt_Generic_0. Ќе в проход≥ л≥нзи 3D-приц≥лу ≥ не п≥д меню.
+    const bool fsr_ran = !_menu_pp && r4_fsr3_frame_run(*this);
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here ( only when FSR ran )
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU ( лише коли FSR
+    // працював )
+    if (fsr_ran)
+        r4_gpu_sub_mark("FSR");
+
+    // Written by Ivan Danko, 2026-12-09: FSR step, stage 2 - the upscale point: every pass below works at the
+    // display size ( r4_scale.h ), in the 3D scope lens pass too ( no FSR there )
+    // —творено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - точка апскейлу: кожен прох≥д нижче працюЇ з розм≥ром
+    // виводу ( r4_scale.h ), ≥ в проход≥ л≥нзи 3D-приц≥лу ( там немаЇ FSR )
+    r4_scale_upscale_done();
+
     // for msaa we need a resolved color buffer - Holger
     phase_bloom(); // HDR RT invalidated here
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("bloom");
 
     // RImplementation.rmNormal();
     // u_setrt(rt_Generic_1,0,0,HW.pBaseZB);
@@ -449,6 +557,9 @@ void CRenderTarget::phase_combine() {
             RImplementation.r_dsgraph_render_distort();
             if (g_pGamePersistent && !Device.scopeLensPass)
                 g_pGamePersistent->OnRenderPPUI_PP(); // PP-UI
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("distortion");
         }
     }
 
@@ -469,6 +580,9 @@ void CRenderTarget::phase_combine() {
     if (!_menu_pp && RImplementation.o.ssfx_core) {
         if (ps_sunshafts_mode == R2SS_SCREEN_SPACE || ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS)
             phase_sunshafts();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("sun shafts");
     }
 
     // Screen Space Shaders, screen space stage.
@@ -480,10 +594,16 @@ void CRenderTarget::phase_combine() {
 
         if (RImplementation.o.ssfx_fog && ps_ssfx_fog_scattering > 0)
             phase_ssfx_fog_scattering();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("SSS fog scattering");
 
         // The lens projection differs from the main view used to build motion vectors.
         if (!Device.scopeLensPass && RImplementation.o.ssfx_motionblur && ps_ssfx_motionblur.y > 0)
             phase_ssfx_motion_blur();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("SSS motion blur");
 
         // Compute blur textures. Monolith r4_rendertarget_phase_combine.cpp:524-526 runs this on
         // every frame except second-viewport ones; the scope lens pass is this engine's
@@ -491,6 +611,9 @@ void CRenderTarget::phase_combine() {
         // sample rt_blur_2, and nothing else refills it once fog scattering is switched off.
         if (!Device.scopeLensPass)
             phase_blur();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("blur");
 
         // The bloom buffer is what the combine shader samples as s_ssfx_bloom. Clear it instead
         // of filling it while the scope lens renders, so the lens cannot inherit a bloom built
@@ -500,6 +623,9 @@ void CRenderTarget::phase_combine() {
                 phase_ssfx_bloom();
             else
                 HW.pContext->ClearRenderTargetView(rt_ssfx_bloom1->pRT, ColorRGBA);
+            // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+            // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+            r4_gpu_sub_mark("SSS bloom");
         }
 
         // Depth of field, Monolith r4_rendertarget_phase_combine.cpp:541-544.
@@ -508,14 +634,31 @@ void CRenderTarget::phase_combine() {
         // then be taken from an rt_blur_2 that was built for another view.
         if (ps_r2_ls_flags.test(R2FLAG_DOF) && !Device.scopeLensPass)
             phase_dof();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("DOF");
 
         // Keep the TAA history in main-view coordinates across both passes.
-        if (!Device.scopeLensPass && RImplementation.o.ssfx_taa && ps_ssfx_taa.x > 0)
+        // Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - FSR replaces the SSS TAA in the frames
+        // it runs in ( fsr_ran ).
+        // «м≥нено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - FSR зам≥нюЇ TAA SSS у кадрах, де в≥н
+        // працюЇ ( fsr_ran ).
+        if (!Device.scopeLensPass && RImplementation.o.ssfx_taa && ps_ssfx_taa.x > 0 && !fsr_ran)
             phase_ssfx_taa();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("SSS TAA");
 
+        // Edited by Ivan Danko, 2026-12-03: rt->pSurface, not rt->pTexture->surface_get(), which adds a
+        // reference that nothing released ( a leak each time this copy ran ); it is the same texture.
+        // «м≥нено (Ivan Danko, 2026-12-03): rt->pSurface, а не rt->pTexture->surface_get(), що додаЇ
+        // посиланн€, €ке н≥хто не зв≥льн€в ( вит≥к при кожному коп≥юванн≥ ); це та сама текстура.
         if (ssfx_PrevPos_Requiered)
-            HW.pContext->CopyResource(rt_ssfx_prevPos->pTexture->surface_get(),
-                                      rt_Position->pTexture->surface_get());
+            HW.pContext->CopyResource(rt_ssfx_prevPos->pSurface,
+                                      rt_Position->pSurface);
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("position copy");
     }
 
     // PP enabled ?
@@ -527,6 +670,9 @@ void CRenderTarget::phase_combine() {
     if (!_menu_pp && !Device.scopeLensPass) {
         if (ps_r2_rain_drops_flags.test(R2FLAG_RAIN_DROPS))
             PhaseRainDrops();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("rain drops");
     }
 
     // HOLGER - HACK
@@ -563,8 +709,10 @@ void CRenderTarget::phase_combine() {
             Fvector4 uv6;
         };
 
-        float _w = float(Device.dwWidth);
-        float _h = float(Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float _w = float(r4_scale_w());
+        float _h = float(r4_scale_h());
         float ddw = 1.f / _w;
         float ddh = 1.f / _h;
         p0.set(.5f / _w, .5f / _h);
@@ -612,7 +760,9 @@ void CRenderTarget::phase_combine() {
 
         //	Set up variable
         Fvector2 vDofKernel;
-        vDofKernel.set(0.5f / Device.dwWidth, 0.5f / Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        vDofKernel.set(0.5f / r4_scale_w(), 0.5f / r4_scale_h());
         vDofKernel.mul(ps_r2_dof_kernel_size);
 
         // Draw COLOR
@@ -657,12 +807,18 @@ void CRenderTarget::phase_combine() {
         RCache.set_Geometry(g_aa_AA);
         RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
     }
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("combine 2");
     RCache.set_Stencil(FALSE);
 
     //	if FP16-BLEND !not! supported - draw flares here, overwise they are already in the bloom
     //target
     /* if (!RImplementation.o.fp16_blend)*/ g_pGamePersistent->Environment()
         .RenderFlares(); // lens-flares
+    // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+    // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+    r4_gpu_sub_mark("lens flares");
 
     //	PP-if required
     // The lens image is copied from rt_Generic_0, not from the back buffer.
@@ -670,6 +826,9 @@ void CRenderTarget::phase_combine() {
     if (PP_Complex && !Device.scopeLensPass) {
         PIX_EVENT(phase_pp);
         phase_pp();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("post-process");
     }
 
     // In an active 3D scope, the lens must be the last optical layer. The
@@ -680,12 +839,18 @@ void CRenderTarget::phase_combine() {
         RCache.set_Stencil(FALSE);
         RCache.set_ColorWriteEnable();
         RImplementation.r_dsgraph_render_sorted();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("3D scope lens");
     }
     if (!Device.scopeLensPass && RImplementation.mapHUDDisplay.size()) {
         RCache.set_CullMode(CULL_CCW);
         RCache.set_Stencil(FALSE);
         RCache.set_ColorWriteEnable();
         RImplementation.r_dsgraph_render_hud_display();
+        // Edited by Ivan Danko, 2026-12-06: the new frame system, stage 1 - a GPU sub-part ends here
+        // «м≥нено (Ivan Danko, 2026-12-06): нова система кадру, етап 1 - тут зак≥нчуЇтьс€ п≥дчастина GPU
+        r4_gpu_sub_mark("HUD displays");
     }
 
     //	Re-adapt luminance
@@ -854,8 +1019,10 @@ void CRenderTarget::phase_combine_volumetric() {
                                 D3DCOLORWRITEENABLE_BLUE);
     {
         // Fill VB
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
-        float scale_Y = float(Device.dwHeight) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
+        float scale_Y = float(r4_scale_h()) / float(TEX_jitter);
 
         // Fill vertex buffer
         FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);

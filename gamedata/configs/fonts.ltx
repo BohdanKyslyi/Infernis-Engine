@@ -1,0 +1,144 @@
+; Ported by Ivan Danko, 2026-12-03, from the Anomaly mods 171-Shrift_1920x1080, 172-Shrift_2k and 173-Shrift_4k
+; ( installer options "1. EFT F.A.R.T.S (720p, 1080p)", "1-2. EFT F.A.R.T.S (2K, 1440p)", "1-3. EFT F.A.R.T.S
+; (4K, 2160p)"; the mods name no author in their files ). The three mods have this same file; each puts its own
+; textures\ui\ui_font_*_1600 in place. Here all the sets lie side by side in gamedata\textures\ui: the 1080p set as
+; ui_font_*_1600 ( with the _1024 = 720p and _800 sets ), the 2K set renamed to ui_font_*_1440, the 4K set to
+; ui_font_*_2160, all unchanged inside ( ui_font_letter_16_1600_2.ini is the 1080p mod's spare table, no section
+; names it ). Changed in this file: after each texture1600 line, texture_h1440 and texture_h2160. The engine picks
+; the key whose authored height is nearest to the screen height and whose .ini exists ( GetFontTextureName,
+; xrEngine\GameFont.cpp, ported from Monolith 2026.9.12: texture800 = 600, texture = 768, texture1600 = 1200,
+; texture2160 = 2160, texture_h<N> = N ) and writes the choice into the log ( "* [font] h=..." ). The texture2160
+; lines of the HUD fonts name Anomaly's 4K HUD atlases; where the game has none, the engine skips them
+; ( "~[font] ... has no atlas, skipped" ) and takes "texture" as before. shader = font as in the mods ( the base
+; fonts.ltx uses it for stat_font and hud_font_medium ): hud\font ( hud_font.ps ) replaces the colour channels with
+; the text colour, and these textures carry a dark outline in their colour channels ( 25-40 % of the visible
+; pixels in the checked 1080p ones ), which hud\font would paint in the text colour.
+; Перенесення з модів Anomaly 171-Shrift_1920x1080, 172-Shrift_2k і 173-Shrift_4k ( варіанти інсталятора
+; "1. EFT F.A.R.T.S (720p, 1080p)", "1-2. EFT F.A.R.T.S (2K, 1440p)", "1-3. EFT F.A.R.T.S (4K, 2160p)"; у файлах
+; модів автора не вказано ) - Ivan Danko, 2026-12-03. Три моди мають цей самий файл; кожен ставить свої
+; textures\ui\ui_font_*_1600. Тут усі набори лежать поруч у gamedata\textures\ui: набір 1080p - ui_font_*_1600
+; ( разом із наборами _1024 = 720p і _800 ), набір 2K перейменовано на ui_font_*_1440, набір 4K - на
+; ui_font_*_2160, усередині без змін ( ui_font_letter_16_1600_2.ini - запасна таблиця моду 1080p, жоден розділ
+; її не називає ). Змінено в цьому файлі: після кожного рядка texture1600 - texture_h1440 і texture_h2160. Рушій
+; бере ключ, чия авторська висота найближча до висоти екрана і чий .ini існує ( GetFontTextureName,
+; xrEngine\GameFont.cpp, перенесено з Monolith 2026.9.12: texture800 = 600, texture = 768, texture1600 = 1200,
+; texture2160 = 2160, texture_h<N> = N ), і пише вибір у лог ( "* [font] h=..." ). Рядки texture2160 шрифтів HUD
+; називають 4K-атласи HUD з Anomaly; якщо їх у грі немає, рушій їх пропускає ( "~[font] ... has no atlas,
+; skipped" ) і бере "texture", як раніше. shader = font - як у модах ( базовий fonts.ltx використовує його для
+; stat_font і hud_font_medium ): hud\font ( hud_font.ps ) замінює кольорові канали кольором тексту, а ці текстури
+; мають темний контур у кольорових каналах ( 25-40 % видимих пікселів у перевірених текстурах 1080p ), який
+; hud\font зафарбував би кольором тексту.
+; Edited by Ivan Danko, 2026-12-03 ( his choice: Tactical for 4K only ): the ui_font_*_2160 set is now the installer
+; option "2-3. Tactical F.A.R.T.S (4K, 2160p)" ( its ui_font_*_1600 files renamed, unchanged inside; its fonts.ltx
+; is this same file ). The option "1-3. EFT F.A.R.T.S (4K, 2160p)" holds the same files as the 2K one ( MD5 ): its
+; letters are 2/3 of the 4K size ( letterica 16: 31 px, 4K needs ~46 px; Tactical: 43 px ). 1080p and 2K keep EFT.
+; Змінено (Ivan Danko, 2026-12-03; його вибір: Tactical тільки для 4K): набір ui_font_*_2160 тепер - варіант
+; інсталятора "2-3. Tactical F.A.R.T.S (4K, 2160p)" ( його файли ui_font_*_1600 перейменовано, усередині без змін;
+; його fonts.ltx - цей самий файл ). Варіант "1-3. EFT F.A.R.T.S (4K, 2160p)" має ті самі файли, що й 2K ( MD5 ):
+; його літери - 2/3 розміру для 4K ( letterica 16: 31 px, для 4K треба ~46 px; Tactical: 43 px ). 1080p і 2K лишаються з EFT.
+
+[stat_font]
+shader 			= font
+texture			= ui\ui_font_hud_01
+texture2160		= ui\ui_font_hud_01_2160
+interval		= 0.75,1
+
+[hud_font_small]:stat_font
+
+[hud_font_medium]
+shader 			= font
+texture			= ui\ui_font_hud_02
+texture2160		= ui\ui_font_hud_02_2160
+	
+[hud_font_di]
+shader 			= hud\font
+texture			= ui\ui_font_console_02
+texture2160		= ui\ui_font_console_02_2160
+
+[hud_font_di2]
+shader 			= hud\font2
+texture			= ui\ui_font_console_02
+texture2160		= ui\ui_font_console_02_2160
+
+[ui_font_arial_14]
+shader			= font
+texture			= ui\ui_font_arial_14_1024
+texture800		= ui\ui_font_arial_14_800
+texture1600		= ui\ui_font_arial_14_1600
+texture_h1440	= ui\ui_font_arial_14_1440
+texture_h2160	= ui\ui_font_arial_14_2160
+
+;not used
+[ui_font_arial_21]
+shader			= font
+texture			= ui\ui_font_arial_21_1024
+texture800		= ui\ui_font_arial_21_800
+texture1600		= ui\ui_font_arial_21_1600
+texture_h1440	= ui\ui_font_arial_21_1440
+texture_h2160	= ui\ui_font_arial_21_2160
+
+[ui_font_graffiti19_russian]
+shader			= font
+texture			= ui\ui_font_graff_19_1024
+texture800		= ui\ui_font_graff_19_800
+texture1600		= ui\ui_font_graff_19_1600
+texture_h1440	= ui\ui_font_graff_19_1440
+texture_h2160	= ui\ui_font_graff_19_2160
+
+[ui_font_graffiti22_russian]
+shader			= font
+texture			= ui\ui_font_graff_22_1024
+texture800		= ui\ui_font_graff_22_800
+texture1600		= ui\ui_font_graff_22_1600
+texture_h1440	= ui\ui_font_graff_22_1440
+texture_h2160	= ui\ui_font_graff_22_2160
+
+[ui_font_graff_32]
+shader			= font
+texture			= ui\ui_font_graff_32_1024
+texture800		= ui\ui_font_graff_32_800
+texture1600		= ui\ui_font_graff_32_1600
+texture_h1440	= ui\ui_font_graff_32_1440
+texture_h2160	= ui\ui_font_graff_32_2160
+
+;not used
+[ui_font_graff_40]
+shader			= font
+texture			= ui\ui_font_graff_40_1024
+texture800		= ui\ui_font_graff_40_800
+texture1600		= ui\ui_font_graff_40_1600
+texture_h1440	= ui\ui_font_graff_40_1440
+texture_h2160	= ui\ui_font_graff_40_2160
+
+[ui_font_graff_50]
+shader			= font
+texture			= ui\ui_font_graff_50_1024
+texture800		= ui\ui_font_graff_50_800
+texture1600		= ui\ui_font_graff_50_1600
+texture_h1440	= ui\ui_font_graff_50_1440
+texture_h2160	= ui\ui_font_graff_50_2160
+
+
+[ui_font_letterica16_russian]
+shader			= font
+texture			= ui\ui_font_letter_16_1024
+texture800		= ui\ui_font_letter_16_800
+texture1600		= ui\ui_font_letter_16_1600
+texture_h1440	= ui\ui_font_letter_16_1440
+texture_h2160	= ui\ui_font_letter_16_2160
+
+[ui_font_letterica18_russian]
+shader			= font
+texture			= ui\ui_font_letter_18_1024
+texture800		= ui\ui_font_letter_18_800
+texture1600		= ui\ui_font_letter_18_1600
+texture_h1440	= ui\ui_font_letter_18_1440
+texture_h2160	= ui\ui_font_letter_18_2160
+
+[ui_font_letter_25]
+shader			= font
+texture			= ui\ui_font_letter_25_1024
+texture800		= ui\ui_font_letter_25_800
+texture1600		= ui\ui_font_letter_25_1600
+texture_h1440	= ui\ui_font_letter_25_1440
+texture_h2160	= ui\ui_font_letter_25_2160

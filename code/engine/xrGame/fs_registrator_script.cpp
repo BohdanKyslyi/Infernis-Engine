@@ -153,6 +153,27 @@ LPCSTR get_file_age_str(CLocatorAPI* fs, LPCSTR nm) {
     return asctime(newtime);
 }
 
+// Written by Ivan Danko, 2026-12-12: ruler S1 ( script_binder.cpp ) - Lua FS exist timed while a measured net_spawn
+// runs ( what 3 ); the same CLocatorAPI::exist calls as before, no timing at other times
+// Написано (Ivan Danko, 2026-12-12): замір S1 ( script_binder.cpp ) - Lua FS exist вимірюється, поки йде
+// виміряний net_spawn ( what 3 ); ті самі виклики CLocatorAPI::exist, що й раніше; в інший час без заміру
+u64 slr_cpp_now();
+void slr_cpp_add(u32 what, u64 start);
+
+const CLocatorAPI::file* fs_exist_script(CLocatorAPI* fs, LPCSTR name) {
+    const u64 slr_start = slr_cpp_now();
+    const CLocatorAPI::file* f = fs->exist(name);
+    slr_cpp_add(3, slr_start);
+    return f;
+}
+
+const CLocatorAPI::file* fs_exist_script_2(CLocatorAPI* fs, LPCSTR path, LPCSTR name) {
+    const u64 slr_start = slr_cpp_now();
+    const CLocatorAPI::file* f = fs->exist(path, name);
+    slr_cpp_add(3, slr_start);
+    return f;
+}
+
 #pragma optimize("s", on)
 void fs_registrator::script_register(lua_State* L) {
     module(L)
@@ -208,9 +229,9 @@ void fs_registrator::script_register(lua_State* L) {
              .def("file_length", &CLocatorAPI::file_length)
              .def("file_copy", &CLocatorAPI::file_copy)
 
-             .def("exist", (const CLocatorAPI::file* (CLocatorAPI::*)(LPCSTR))(&CLocatorAPI::exist))
-             .def("exist",
-                  (const CLocatorAPI::file* (CLocatorAPI::*)(LPCSTR, LPCSTR))(&CLocatorAPI::exist))
+             // ruler S1: the same exist calls through the timed wrappers above / замір S1: ті самі виклики exist
+             .def("exist", &fs_exist_script)
+             .def("exist", &fs_exist_script_2)
 
              .def("get_file_age", &CLocatorAPI::get_file_age)
              .def("get_file_age_str", &get_file_age_str)

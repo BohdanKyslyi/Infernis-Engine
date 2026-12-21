@@ -1,10 +1,18 @@
 // Screen Space Shaders on / off ( ssfx_enable ): with SSS on the DX11 renderer defines
 // IE_SSFX_ENABLED and the SSS version is compiled; with SSS off, and on DX10, the game's
-// own version after #else. Both are copied unchanged ( _ssfx_work\transfer_shaders.py ).
+// own version after #else. Both are copied unchanged ( _ssfx_work\transfer_shaders.py ), except
+// the FSR shift in the SSS half:
+// Edited by Ivan Danko, 2026-12-03: the FSR sub-pixel shift ( ssfx_taa_jitter ) and the same shift of
+// the screen UV ( tctexgen ), see main( ) below.
+// Змінено (Ivan Danko, 2026-12-03): субпіксельний зсув FSR ( ssfx_taa_jitter ) і такий самий зсув
+// екранних UV ( tctexgen ), див. main( ) нижче.
 #ifdef IE_SSFX_ENABLED
 #include "common.h"
 #include "shared\waterconfig.h"
 #include "shared\watermove.h"
+// Edited by Ivan Danko, 2026-12-03: ssfx_taa_jitter( ) for the FSR shift in main( ) below.
+// Змінено (Ivan Danko, 2026-12-03): ssfx_taa_jitter( ) для зсуву FSR у main( ) нижче.
+#include "screenspace_mvectors.h"
 
 struct        v_vert
 {
@@ -93,12 +101,33 @@ vf main (v_vert v)
 
 		o.c0		= float4		(L_final,1);
 
+		// Edited by Ivan Danko, 2026-12-03: the FSR sub-pixel shift, as in ssfx_water.vs. The SSS water
+		// reflection pass ( ssfx_water_ssr.s ) draws with this shader and the main water pass ( ssfx_water.vs )
+		// is shifted: unshifted, the reflections moved against the water every frame and flickered with FSR.
+		// Without FSR ssfx_jitter is zero: no change.
+		// Змінено (Ivan Danko, 2026-12-03): субпіксельний зсув FSR, як у ssfx_water.vs. Прохід відображень
+		// води SSS ( ssfx_water_ssr.s ) малює цим шейдером, а основний прохід води ( ssfx_water.vs ) зсунутий:
+		// без зсуву відображення в кожному кадрі рухалися відносно води й мерехтіли з FSR.
+		// Без FSR ssfx_jitter дорівнює нулю: без змін.
+		o.hpos.xy = ssfx_taa_jitter(o.hpos);
+
 //	Igor: for additional depth dest
 #ifdef	USE_SOFT_WATER
 #ifdef	NEED_SOFT_WATER
 	o.tctexgen = mul( m_texgen, P);
 	float3	Pe	= mul		(m_V,  P);
 	o.tctexgen.z = Pe.z;
+	// Edited by Ivan Danko, 2026-12-03: the screen UV ( tctexgen ) gets the same FSR sub-pixel shift as
+	// o.hpos above, as in ssfx_water.vs. Every screen read of the pixel shader ( PosTc = tctexgen.xy /
+	// tctexgen.z, e.g. the SSS water reflection pass ssfx_water_ssr.ps ) then hits the pixel that is drawn;
+	// unshifted, with FSR the shader read a neighbour pixel in some frames and shallow water flickered.
+	// Without FSR ssfx_jitter is zero: no change.
+	// Змінено (Ivan Danko, 2026-12-03): екранні UV ( tctexgen ) отримують той самий субпіксельний зсув FSR,
+	// що й o.hpos вище, як у ssfx_water.vs. Кожне читання екрана піксельним шейдером ( PosTc, напр. прохід
+	// відображень води SSS ssfx_water_ssr.ps ) тоді влучає в піксель, який малюється; без зсуву з FSR
+	// шейдер у деяких кадрах читав сусідній піксель, і мілка вода мерехтіла. Без FSR ssfx_jitter
+	// дорівнює нулю: без змін.
+	o.tctexgen.xy += float2(0.5f, -0.5f) * ssfx_jitter.xy * o.tctexgen.z;
 #endif	//	USE_SOFT_WATER
 #endif	//	NEED_SOFT_WATER
         return o;

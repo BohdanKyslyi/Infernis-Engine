@@ -48,6 +48,9 @@
 #include "moving_object.h"
 #include "level_path_manager.h"
 #include "ParticlesObject.h"
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 ( plan step 3c, the FPS with many NPC ) - the frame parts
+// Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 ( крок 3в плану, FPS з багатьма NPC ) - частини кадру
+#include "../xrEngine/frame_parts.h"
 
 // Lain: added
 #include "../xrEngine/IGame_Level.h"
@@ -595,7 +598,53 @@ void CCustomMonster::net_Import(NET_Packet& P) {
     setEnabled(TRUE);
 }
 
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 ( plan step 3c, the FPS with many NPC ) - the monster update
+// ( CCustomMonster::shedule_Update: CBaseMonster and CAI_Rat call it first in theirs; a stalker skips it ) measured by
+// its parts while "cpu_frame_stats 1": the vision, the memory, the inherited update, the think, the action; at its end
+// into the window of ai\stalker\ai_stalker.cpp ( the line "* Crowd NPC update ( C-2 ), monsters" ). Only measured: the
+// same game.
+// Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 ( крок 3в плану, FPS з багатьма NPC ) - оновлення монстра
+// ( CCustomMonster::shedule_Update: CBaseMonster і CAI_Rat викликають його першим у своєму; сталкер його оминає )
+// вимірюється за його частинами, поки "cpu_frame_stats 1": зір, пам'ять, успадковане оновлення, мислення, дія; у його
+// кінці - до вікна ai\stalker\ai_stalker.cpp ( рядок "* Crowd NPC update ( C-2 ), monsters" ). Лише замір: та сама гра.
+void crowd_monster_put(u64 whole, u64 vision, u64 memory, u64 inherited_update, u64 think, u64 action);
+
+namespace {
+enum : u32 { CROWD_MON_VISION, CROWD_MON_MEMORY, CROWD_MON_INHERITED, CROWD_MON_THINK, CROWD_MON_ACTION, CROWD_MON_PARTS };
+
+// one monster update: from the start of CCustomMonster::shedule_Update to its end, its early return too
+// одне оновлення монстра: від початку CCustomMonster::shedule_Update до його кінця, і до раннього виходу
+struct crowd_monster_scope {
+    u64 start;
+    u64 ticks[CROWD_MON_PARTS];
+    crowd_monster_scope() : start(frame_part_begin()) {
+        if (start)
+            for (u32 i = 0; i < CROWD_MON_PARTS; ++i)
+                ticks[i] = 0;
+    }
+    ~crowd_monster_scope() {
+        if (start)
+            crowd_monster_put(frame_part_now() - start, ticks[CROWD_MON_VISION], ticks[CROWD_MON_MEMORY],
+                              ticks[CROWD_MON_INHERITED], ticks[CROWD_MON_THINK], ticks[CROWD_MON_ACTION]);
+    }
+    // a part's start, 0 while not measured / початок частини, 0 поки не вимірюється
+    u64 begin() const { return start ? frame_part_now() : 0; }
+    // a part's end / кінець частини
+    void end(u32 part, u64 t) {
+        if (t)
+            ticks[part] += frame_part_now() - t;
+    }
+    crowd_monster_scope(const crowd_monster_scope&) = delete;
+    crowd_monster_scope& operator=(const crowd_monster_scope&) = delete;
+};
+} // namespace
+
 void CCustomMonster::shedule_Update(u32 DT) {
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - this update measured by its parts ( crowd_monster_scope
+    // above; only while "cpu_frame_stats 1" )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - це оновлення вимірюється за його частинами
+    // ( crowd_monster_scope вище; лише поки "cpu_frame_stats 1" )
+    crowd_monster_scope crowd_update;
     VERIFY(!g_Alive() || processing_enabled());
     // Queue shrink
     VERIFY(xr::valid(Position()));
@@ -607,6 +656,11 @@ void CCustomMonster::shedule_Update(u32 DT) {
     float dt = float(DT) / 1000.f;
     // *** general stuff
     if (g_Alive()) {
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the vision ( Exec_Visibility; the branch to the other
+        // thread is off by "false &&" )
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - зір ( Exec_Visibility; гілку до іншого потоку вимкнено
+        // через "false &&" )
+        const u64 crowd_vision = crowd_update.begin();
         if (false && g_mt_config.test(mtAiVision))
 #ifndef DEBUG
             Device.seqParallel.push_back(
@@ -622,9 +676,18 @@ void CCustomMonster::shedule_Update(u32 DT) {
 #endif // DEBUG
         else
             Exec_Visibility();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the end of the vision, then the memory
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - кінець зору, потім пам'ять
+        crowd_update.end(CROWD_MON_VISION, crowd_vision);
+        const u64 crowd_memory = crowd_update.begin();
         memory().update(dt);
+        crowd_update.end(CROWD_MON_MEMORY, crowd_memory);
     }
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the inherited update ( CEntityAlive::shedule_Update )
+    // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - успадковане оновлення ( CEntityAlive::shedule_Update )
+    const u64 crowd_inherited = crowd_update.begin();
     inherited::shedule_Update(DT);
+    crowd_update.end(CROWD_MON_INHERITED, crowd_inherited);
 
     // Queue setup
     if (dt > 3)
@@ -639,12 +702,16 @@ void CCustomMonster::shedule_Update(u32 DT) {
         m_fTimeUpdateDelta = dt;
         Device.Statistic->AI_Think.Begin();
         Device.Statistic->TEST1.Begin();
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the think: ProcessScripts or Think
+        // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - мислення: ProcessScripts або Think
+        const u64 crowd_think = crowd_update.begin();
         if (GetScriptControl())
             ProcessScripts();
         else {
             if (Device.dwFrame > spawn_time() + g_AI_inactive_time)
                 Think();
         }
+        crowd_update.end(CROWD_MON_THINK, crowd_think);
         m_dwLastUpdateTime = Device.dwTimeGlobal;
         Device.Statistic->TEST1.End();
         Device.Statistic->AI_Think.End();
@@ -652,7 +719,11 @@ void CCustomMonster::shedule_Update(u32 DT) {
         // Look and action streams
         float temp = conditions().health();
         if (temp > 0) {
+            // Written by Ivan Danko, 2026-12-10: Crowd ruler C-2 - the action ( CAI_Rat; empty in CCustomMonster )
+            // Створено (Ivan Danko, 2026-12-10): лінійка Crowd C-2 - дія ( CAI_Rat; порожня в CCustomMonster )
+            const u64 crowd_action = crowd_update.begin();
             Exec_Action(dt);
+            crowd_update.end(CROWD_MON_ACTION, crowd_action);
             VERIFY(xr::valid(Position()));
             // Exec_Visibility		();
             VERIFY(xr::valid(Position()));

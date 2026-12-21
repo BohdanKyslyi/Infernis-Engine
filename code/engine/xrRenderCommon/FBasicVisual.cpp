@@ -13,6 +13,13 @@
 
 #include "fbasicvisual.h"
 #include "xrEngine/fmesh.h"
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-10: Crowd F-2 - a particle effect loaded from a model file notes its shader
+// ( r4_ps_smap_capable_note, ParticleEffect.cpp; dxRender_Visual::Load below )
+// Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефект частинок, завантажений з файлу моделі, позначає свій шейдер
+// ( r4_ps_smap_capable_note, ParticleEffect.cpp; dxRender_Visual::Load нижче )
+void r4_ps_smap_capable_note(Shader* sh);
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -85,6 +92,14 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32) {
 #endif
         shader.create(fnS, fnT);
     }
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-10: Crowd F-2 - a particle effect of a model file got its shader above
+    // ( r4_ps_smap_capable_note, ParticleEffect.cpp; the effects of the particle library: CParticleEffect::Compile )
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефект частинок з файлу моделі отримав свій шейдер вище
+    // ( r4_ps_smap_capable_note, ParticleEffect.cpp; ефекти бібліотеки частинок: CParticleEffect::Compile )
+    if (Type == MT_PARTICLE_EFFECT)
+        r4_ps_smap_capable_note(shader._get());
+#endif
 
 // desc
 #ifdef _EDITOR

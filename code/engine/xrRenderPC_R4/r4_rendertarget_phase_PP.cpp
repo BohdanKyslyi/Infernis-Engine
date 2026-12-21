@@ -22,8 +22,10 @@ void CRenderTarget::u_calc_tc_noise(Fvector2& p0, Fvector2& p1) {
     u32 shift_h = im_noise_shift_h;
     float start_u = (float(shift_w) + .5f) / (tw);
     float start_v = (float(shift_h) + .5f) / (th);
-    u32 _w = Device.dwWidth;
-    u32 _h = Device.dwHeight;
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    u32 _w = r4_scale_w();
+    u32 _h = r4_scale_h();
     u32 cnt_w = _w / tw;
     u32 cnt_h = _h / th;
     float end_u = start_u + float(cnt_w) + 1;
@@ -37,7 +39,9 @@ void CRenderTarget::u_calc_tc_duality_ss(Fvector2& r0, Fvector2& r1, Fvector2& l
     // Calculate ordinaty TCs from blur and SS
     float tw = float(dwWidth);
     float th = float(dwHeight);
-    if (dwHeight != Device.dwHeight)
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    if (dwHeight != r4_scale_h())
         param_blur = 1.f;
     Fvector2 shift, p0, p1;
     shift.set(.5f / tw, .5f / th);
@@ -138,8 +142,10 @@ void CRenderTarget::phase_pp() {
 
     // Draw full-screen quad textured with our scene image
     u32 Offset;
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
 
     Fvector2 n0, n1, r0, r1, l0, l1;
     u_calc_tc_duality_ss(r0, r1, l0, l1);

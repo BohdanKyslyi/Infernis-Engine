@@ -78,6 +78,12 @@ void CShootingObject::Light_Create() {
         light_render->set_shadow(true);
     else
         light_render->set_shadow(false);
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut ( DX11 render, "r__shot_shadow_cut" ) - a negative
+    // virtual size marks this light as a weapon shot light: only the nearest of them keep the shadow. The other
+    // renderers ignore the call ( it was empty in all of them: the engine interface is the same ).
+    // Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів ( рендер DX11 ) - від'ємний віртуальний розмір
+    // позначає це світло як світло пострілу зброї: тінь лишається лише найближчим. Інші рендери виклик пропускають.
+    light_render->set_virtual_size(-1.f);
 }
 
 void CShootingObject::Light_Destroy() { light_render.destroy(); }

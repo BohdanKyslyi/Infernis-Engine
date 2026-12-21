@@ -1,6 +1,7 @@
 #include "pch_script.h"
 #include "infernis_spawner_tools.h"
 #include "infernis_spawner_tools_rules.h"
+#include "infernis_spawner_catalog_filter.h"
 #include "Actor.h"
 #include "Level.h"
 #include "ai_space.h"
@@ -235,8 +236,10 @@ int get_squad_catalog(lua_State* L) {
     if (converted.empty() || !*converted) return 1;
     const CInifile& ini = **converted;
     int index = 1;
+    const bool active_mp_sections = catalog_active_mp_sections();
     for (const CInifile::Sect* section : ini.sections()) {
         LPCSTR name = section->Name.c_str();
+        if (!catalog_section_allowed(ini, name, active_mp_sections)) continue;
         if (!ini.line_exist(name, "npc") && !ini.line_exist(name, "npc_random")) continue;
         if (ini.line_exist(name, "spawner_hidden") && ini.r_bool(name, "spawner_hidden")) continue;
         LPCSTR label = ini.line_exist(name, "spawner_name") ? ini.r_string(name, "spawner_name") : name;

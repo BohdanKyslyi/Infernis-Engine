@@ -77,6 +77,13 @@ public:
     dxRender_Visual* root() { return m_root; }
     void traverse(CFrustum& F, _scissor& R);
     void load(IReader& fs);
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-09: culling stage 2b-2 ( "r__lamp_static" ) - this sector's portals for the lamps' own traversal on
+    // the task worker ( xrRenderPC_R4\r2_R_lights.cpp r4_ls_traverse ); read only
+    // Створено (Ivan Danko, 2026-12-09): етап 2b-2 відсікання ( "r__lamp_static" ) - портали цього сектора для власного проходу ламп на
+    // робочому потоці ( xrRenderPC_R4\r2_R_lights.cpp r4_ls_traverse ); лише читання
+    const xr_vector<CPortal*>& r4_portals() const { return m_portals; }
+#endif
 
     CSector() { m_root = NULL; }
     virtual ~CSector();

@@ -7,6 +7,9 @@
 
 #include "r2_types.h"
 #include "r4_rendertarget.h"
+// Written by Ivan Danko, 2026-12-09: FSR step, stage 2 - the two sizes of the frame ( render / display )
+// Створено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - два розміри кадру ( рендер / вивід )
+#include "r4_scale.h"
 
 #include "xrRenderCommon/hom.h"
 #include "xrRenderCommon/detailmanager.h"
@@ -199,6 +202,79 @@ private:
     void add_Static(dxRender_Visual* pVisual, u32 planes);
     void add_leafs_Dynamic(dxRender_Visual* pVisual); // if detected node's full visibility
     void add_leafs_Static(dxRender_Visual* pVisual);  // if detected node's full visibility
+    // Written by Ivan Danko, 2026-12-08: the culling system, stage 2a-1 ( "r__one_search", xrRender_console.cpp ) -
+    // the deferred pass's static walk of the main view ( and of the 3D scope lens view ) on the task workers. The
+    // main thread walks the top of each one-frustum sector's tree and cuts the branches at the level
+    // "r__one_search_depth" into units; the workers walk the units ( ParallelFor ) and write down what the old walk
+    // would do, in its order ( r4_os_act ); then the main thread does it in that order: the inserts, the LOD list,
+    // and add_Static / add_leafs_Static for the skeletons and the particle groups ( their own work stays on the main
+    // thread ). A sector with 2+ frusta is walked the old way, in its place. The same inserts in the same order =
+    // the same picture. r4_R_render.cpp r4_os_static, r__dsgraph_build.cpp r4_os_walk.
+    // Створено (Ivan Danko, 2026-12-08): система відсікання, етап 2a-1 ( "r__one_search", xrRender_console.cpp ) -
+    // статичний обхід відкладеного проходу основного виду ( і виду лінзи 3D-прицілу ) на робочих потоках. Головний
+    // потік обходить верх дерева кожного сектора з одним фрустумом і ріже гілки на рівні "r__one_search_depth" на
+    // частини; робочі потоки обходять частини ( ParallelFor ) і записують, що зробив би старий обхід, у його
+    // порядку ( r4_os_act ); потім головний потік робить це в тому самому порядку: вставки, список LOD, і add_Static
+    // / add_leafs_Static для скелетів і груп частинок ( їхня власна робота лишається в головному потоці ). Сектор
+    // із 2+ фрустумами обходиться по-старому, на своєму місці. Ті самі вставки в тому самому порядку = та сама
+    // картинка.
+    enum r4_os_kind : u32 {
+        R4OS_LEAF, R4OS_LOD, R4OS_MAIN_STATIC, R4OS_MAIN_LEAFS, R4OS_UNIT, R4OS_FRUSTUM, R4OS_OLD
+    };
+    struct r4_os_act {
+        void* p;      // the visual; the frustum for R4OS_FRUSTUM
+        float D, ssa; // R4OS_LOD: its key and value in mapLOD
+        u32 kind, n;  // r4_os_kind; the planes ( R4OS_MAIN_STATIC ) or the unit ( R4OS_UNIT )
+    };
+    struct r4_os_unit { // a branch a worker walks
+        dxRender_Visual* v = nullptr;
+        CFrustum* f = nullptr;
+        u32 planes = 0;
+        bool leafs = false, lens = false;
+        xr_vector<r4_os_act> acts;
+    };
+    xr_vector<r4_os_act> r4_os_top;    // the main thread's part, in walk order
+    xr_vector<r4_os_unit> r4_os_units; // the units ( grows, never shrinks )
+    u32 r4_os_count = 0;               // the units of this search
+    void r4_os_walk(dxRender_Visual* V, u32 planes, CFrustum* f, bool lens, xr_vector<r4_os_act>& out, int split);
+    void r4_os_walk_leafs(dxRender_Visual* V, bool lens, xr_vector<r4_os_act>& out, int split);
+    void r4_os_unit_add(dxRender_Visual* V, u32 planes, CFrustum* f, bool lens, bool leafs,
+                        xr_vector<r4_os_act>& out);
+    void r4_os_replay(const xr_vector<r4_os_act>& acts);
+    void r4_os_static();
+    // Written by Ivan Danko, 2026-12-09: culling stage 2b-2 ( "r__lamp_static", r4_lamp_lists.h, r2_R_lights.cpp ) - a shadowed lamp's
+    // traversal and static walk made by the task worker: r4_ls_view keeps the result ( the sectors in the order of the
+    // first visit, the frusta in the order they were added and their sectors, the portals gone through, the walk written
+    // down as r4_os_act ), r4_ls_walk_view writes the walk ( a worker ), r4_ls_replay does it in the lamp's search ( the
+    // main thread ), r4_ls_diff and r4_ls_check are the test "r__lamp_static 2". r4_ls_cam: the camera and the SSA
+    // limits the walk reads ( CalcSSA ), copied when the job was handed out.
+    // Створено (Ivan Danko, 2026-12-09): етап 2b-2 відсікання ( "r__lamp_static", r4_lamp_lists.h, r2_R_lights.cpp ) - прохід секторів і
+    // обхід статики лампи з тінню, зроблені робочим потоком: r4_ls_view тримає результат ( сектори в порядку першого
+    // відвідування, піраміди в порядку додавання та їхні сектори, пройдені портали, обхід, записаний як r4_os_act ),
+    // r4_ls_walk_view записує обхід ( робочий потік ), r4_ls_replay виконує його в пошуку лампи ( головний потік ),
+    // r4_ls_diff і r4_ls_check - перевірка "r__lamp_static 2". r4_ls_cam: камера й межі SSA, які читає обхід
+    // ( CalcSSA ), скопійовані, коли задачу видали.
+public:
+    struct r4_ls_cam {
+        Fvector pos;
+        float lod_a = 0.f, discard = 0.f; // r_ssaLOD_A, r_ssaDISCARD
+    };
+    struct r4_ls_view {
+        xr_vector<IRender_Sector*> sectors; // PortalTraverser.r_sectors
+        xr_vector<CFrustum> frusta;         // the sectors' r_frustums, in the order they were added
+        xr_vector<u32> owner;               // per frustum: its sector in "sectors"
+        xr_vector<IRender_Portal*> passed;  // the portals gone through ( CPortal::marker )
+        xr_vector<r4_os_act> acts;          // the walk ( R4OS_FRUSTUM before each sector frustum's part )
+    };
+    void r4_ls_walk_view(r4_ls_view& v, const r4_ls_cam& cam);
+    void r4_ls_replay(const r4_ls_view& v) { r4_os_replay(v.acts); }
+    u32 r4_ls_diff(const r4_ls_view& w, const r4_ls_cam& cam, r4_ls_view& tmp); // 0 the same, 1 portals, 2 walk
+    u32 r4_ls_check(const r4_ls_view& w, u32 calls, bool counted, u32 lods);     // 0 the same, 3 leaf, 4 counts
+    u32 r4_ls_lods() { return mapLOD.size(); }                                   // the test: the LOD list's size
+
+private:
+    void r4_ls_walk(dxRender_Visual* V, u32 planes, CFrustum* f, const r4_ls_cam& cam, xr_vector<r4_os_act>& out);
+    void r4_ls_walk_leafs(dxRender_Visual* V, const r4_ls_cam& cam, xr_vector<r4_os_act>& out);
 
 public:
     IRender_Sector* rimp_detectSector(Fvector& P, Fvector& D);
@@ -347,6 +423,13 @@ public:
     virtual IRenderVisual* model_Duplicate(IRenderVisual* V);
     virtual void model_Delete(IRenderVisual*& V, BOOL bDiscard);
     virtual void model_Delete(IRender_DetailModel*& F);
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - the donor's
+    // model_Delete_Deffered: delete a visual later, through the deferred delete queue of CModelPool. Not virtual here,
+    // so xrEngine and R1-R3 stay as they are.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS -
+    // model_Delete_Deffered донора: видалити візуал пізніше, через чергу відкладеного видалення CModelPool. Тут функція
+    // не віртуальна, тому xrEngine і R1-R3 лишаються як є.
+    void model_Delete_Deffered(IRenderVisual*& V);
     virtual void model_Logging(BOOL bEnable) { Models->Logging(bEnable); }
     virtual void models_Prefetch();
     virtual void models_Clear(BOOL b_complete);

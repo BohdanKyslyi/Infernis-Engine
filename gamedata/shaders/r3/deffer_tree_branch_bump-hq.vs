@@ -72,8 +72,6 @@ v2p_bumped 	main 	(v_tree I)
 		float3 rstr = float3(benders_pos[b].w, benders_pos[b + 16].ww); // .x = Radius | .yz = Str
 		bool non_dynamic = rstr.x <= 0 ? true : false;
 		float dist = distance(w_pos.xz, benders_pos[b].xz);
-		float height_limit = 1.0f - saturate(abs(pos.y - benders_pos[b].y) / ( non_dynamic ? 2.0f : rstr.x ));
-		height_limit *= (1.0f - tc.y); // Bushes uses UV Coor instead of H to limit displacement
 
 		// Adjustments ( Fix Radius or Dynamic Radius )
 		rstr.x = non_dynamic ? benders_setup.x : rstr.x;
@@ -81,15 +79,27 @@ v2p_bumped 	main 	(v_tree I)
 
 		// Strength through distance and bending direction.
 		float bend = 1.0f - saturate(dist / (rstr.x + 0.001f));
-		float3 bend_dir = normalize(w_pos.xyz - benders_pos[b].xyz) * bend;
-		float3 dir_limit = dir.y >= -1 ? saturate(dot(bend_dir.xyz, dir.xyz) * 5.0f) : 1.0f; // Limit if nedeed
+		// Edited by Ivan Danko, 2026-12-08: a vertex out of this bender's reach ( bend = 0 ) skips the rest of the
+		// step - there it adds exactly 0 ( dist > 0, so normalize is finite ). The height limit moved in here: it reads
+		// rstr.x only for a dynamic bender, whose rstr.x the adjustment above keeps - the same value.
+		// Змінено (Ivan Danko, 2026-12-08): вершина поза досяжністю цього згинача ( bend = 0 ) пропускає решту
+		// кроку - там вона додає рівно 0 ( dist > 0, тож normalize скінченний ). Обмеження висоти перенесено сюди:
+		// воно читає rstr.x лише для динамічного згинача, чий rstr.x коригування вище не змінює, - те саме значення.
+		[branch] if (bend > 0)
+		{
+			float height_limit = 1.0f - saturate(abs(pos.y - benders_pos[b].y) / ( non_dynamic ? 2.0f : rstr.x ));
+			height_limit *= (1.0f - tc.y); // Bushes uses UV Coor instead of H to limit displacement
 
-		// Apply direction limit
-		bend_dir.xz *= dir_limit.xz;
+			float3 bend_dir = normalize(w_pos.xyz - benders_pos[b].xyz) * bend;
+			float3 dir_limit = dir.y >= -1 ? saturate(dot(bend_dir.xyz, dir.xyz) * 5.0f) : 1.0f; // Limit if nedeed
 
-		// Apply vertex displacement
-		w_pos.xz += bend_dir.xz * 2.25f * rstr.yy * height_limit; 		// Horizontal
-		w_pos.y -= bend * 0.67f * rstr.z * height_limit * dir_limit.y;	// Vertical
+			// Apply direction limit
+			bend_dir.xz *= dir_limit.xz;
+
+			// Apply vertex displacement
+			w_pos.xz += bend_dir.xz * 2.25f * rstr.yy * height_limit; 		// Horizontal
+			w_pos.y -= bend * 0.67f * rstr.z * height_limit * dir_limit.y;	// Vertical
+		}
 	}
 
 	// Prev Frame
@@ -100,8 +110,6 @@ v2p_bumped 	main 	(v_tree I)
 		float3 rstr = float3(benders_prevpos[p].w, benders_prevpos[p + 16].ww);
 		bool non_dynamic = rstr.x <= 0 ? true : false;
 		float dist = distance(P_prev.xz, benders_prevpos[p].xz);
-		float height_limit = 1.0f - saturate(abs(P_prev.y - benders_prevpos[p].y) / ( non_dynamic ? 2.0f : rstr.x ));
-		height_limit *= (1.0f - tc.y); // Bushes uses UV Coor instead of H to limit displacement
 
 		// Adjustments ( Fix Radius or Dynamic Radius )
 		rstr.x = non_dynamic ? benders_setup.x : rstr.x;
@@ -109,14 +117,26 @@ v2p_bumped 	main 	(v_tree I)
 
 		// Strength through distance and bending direction.
 		float bend = 1.0f - saturate(dist / (rstr.x + 0.001f));
-		float3 bend_dir = normalize(P_prev.xyz - benders_prevpos[p].xyz) * bend;
-		float3 dir_limit = dir.y >= -1 ? saturate(dot(bend_dir.xyz, dir.xyz) * 5.0f) : 1.0f; // Limit if nedeed
+		// Edited by Ivan Danko, 2026-12-08: a vertex out of this bender's reach ( bend = 0 ) skips the rest of the
+		// step - there it adds exactly 0 ( dist > 0, so normalize is finite ). The height limit moved in here: it reads
+		// rstr.x only for a dynamic bender, whose rstr.x the adjustment above keeps - the same value.
+		// Змінено (Ivan Danko, 2026-12-08): вершина поза досяжністю цього згинача ( bend = 0 ) пропускає решту
+		// кроку - там вона додає рівно 0 ( dist > 0, тож normalize скінченний ). Обмеження висоти перенесено сюди:
+		// воно читає rstr.x лише для динамічного згинача, чий rstr.x коригування вище не змінює, - те саме значення.
+		[branch] if (bend > 0)
+		{
+			float height_limit = 1.0f - saturate(abs(P_prev.y - benders_prevpos[p].y) / ( non_dynamic ? 2.0f : rstr.x ));
+			height_limit *= (1.0f - tc.y); // Bushes uses UV Coor instead of H to limit displacement
 
-		// Apply direction limit
-		bend_dir.xz *= dir_limit.xz;
+			float3 bend_dir = normalize(P_prev.xyz - benders_prevpos[p].xyz) * bend;
+			float3 dir_limit = dir.y >= -1 ? saturate(dot(bend_dir.xyz, dir.xyz) * 5.0f) : 1.0f; // Limit if nedeed
 
-		P_prev.xz += bend_dir.xz * 2.25f * rstr.yy * height_limit; 			// Horizontal
-		P_prev.y -= bend * 0.67f * rstr.z * height_limit * dir_limit.y;		// Vertical
+			// Apply direction limit
+			bend_dir.xz *= dir_limit.xz;
+
+			P_prev.xz += bend_dir.xz * 2.25f * rstr.yy * height_limit; 			// Horizontal
+			P_prev.y -= bend * 0.67f * rstr.z * height_limit * dir_limit.y;		// Vertical
+		}
 	}
 #endif
 	

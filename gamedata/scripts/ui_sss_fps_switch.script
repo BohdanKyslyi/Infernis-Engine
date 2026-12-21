@@ -1,0 +1,173 @@
+-- @ Description: Screen Space Shaders - the "Optimization and FPS" switch of the "SSS Settings" window
+-- Written by Ivan Danko, 2026-12-10 ( his order 2026-12-10 ~05:35: one switch for all our FPS features, shown only in
+-- the developer mode, for a "before / after" video; the simple way, no engine build )
+-- Створено (Ivan Danko, 2026-12-10) ( його наказ 2026-12-10 ~05:35: один вимикач для всіх наших функцій FPS, лише в
+-- режимі розробника, для відео «до / після»; простий шлях, без збирання рушія )
+
+--[[
+	One check box at the end of the "x" page ( the grass settings ), only when the game was started with -dev_mode
+	or -developer_mode ( the engine's own developer switch, xrServerEntities\script_storage.cpp ). It has no
+	options_item: the engine's COptionsManager neither reads nor writes it. This file does both, called from
+	ui_sss_menu.script:
+	  build     - the row, after the page's own rows ( BuildPage )
+	  callbacks - a click on the caption or on the box selects the row ( InitCallBacks )
+	  read      - on opening: the box is ticked when every command below holds its "on" value ( Open )
+	  write     - on "Apply", only when the box was changed: every command gets its "on" or "off" value
+	              ( OnBtnApply ); the "cfg_save" of "Apply" then writes them to the profile
+	  default   - "Defaults" of the "x" page and "All defaults" tick the box ( OnBtnReset, OnBtnResetAll )
+	"Cancel" needs nothing: the console is written on "Apply" only, and the next opening reads it again.
+	Every command switches at once ( KB culling_system.md, «Live check finished» ); one exception: the grass on the
+	GPU is made only with r__grass_gpu 1 at the level load ( r4_grass_gpu.cpp, gpu_Load ), so after a load with the
+	box off it starts with the next load of a save.
+
+	Один прапорець у кінці сторінки «x» ( налаштування трави ), лише коли гру запущено з -dev_mode або
+	-developer_mode ( власний перемикач розробника рушія, xrServerEntities\script_storage.cpp ). Він без
+	options_item: COptionsManager рушія його не читає і не пише. Це робить цей файл, з викликів у
+	ui_sss_menu.script:
+	  build     - рядок, після власних рядків сторінки ( BuildPage )
+	  callbacks - клік по назві або по прапорцю вибирає рядок ( InitCallBacks )
+	  read      - при відкритті: прапорець увімкнено, коли кожна команда нижче має значення «увімк.» ( Open )
+	  write     - на «Застосувати», лише коли прапорець змінили: кожна команда отримує значення «увімк.» або
+	              «вимк.» ( OnBtnApply ); потім "cfg_save" із «Застосувати» пише їх у профіль
+	  default   - «Типові» сторінки «x» і «Усі типові» вмикають прапорець ( OnBtnReset, OnBtnResetAll )
+	«Відмінити» нічого не потребує: консоль пишеться лише на «Застосувати», наступне відкриття читає її знову.
+	Кожна команда діє одразу ( база culling_system.md, «Live check finished» ); виняток: трава на GPU готується
+	лише з r__grass_gpu 1 при завантаженні рівня ( r4_grass_gpu.cpp, gpu_Load ), тож після завантаження з
+	вимкненим прапорцем вона запрацює з наступним завантаженням збереження.
+--]]
+
+local KEY = "fps_switch"
+
+-- { command, "on" = ours ( the code default, or the value of his order ), "off" = the engine before our work }
+-- ( xrRender_console.cpp, xr_ioc_cmd.cpp, defines.cpp; KB culling_system.md «the 17 commands checked» ). The mask
+-- command mt_particles takes 1 / 0 as on / off, and get_integer reads it as 1 / 0 ( XR_IOConsole_get.cpp ).
+-- { команда, «увімк.» = наше ( типове значення коду або значення з його наказу ), «вимк.» = рушій до нашої роботи }
+-- ( xrRender_console.cpp, xr_ioc_cmd.cpp, defines.cpp; база culling_system.md ). Команда-маска mt_particles
+-- приймає 1 / 0 як увімк. / вимк., а get_integer читає її як 1 / 0 ( XR_IOConsole_get.cpp ).
+local CMDS = {
+	-- the culling system / система відсікання
+	{ "r__far_cull", 2, 0 },
+	{ "r__occlusion_ext", 1, 0 },
+	{ "r__transparent_static", 1, 0 },
+	{ "r__one_search", 1, 0 },
+	{ "r__lamp_lists", 1, 0 },
+	{ "r__lamp_static", 1, 0 },
+	{ "r__occ_fine", 1, 0 },
+	-- the grass / трава
+	{ "r__grass_gpu", 1, 0 },
+	{ "r__grass_gpu_hiz", 1, 0 },
+	{ "r__detail_shadow_cull", 1, 0 },
+	{ "mt_grass", 1, 0 },
+	-- the lamps' light and shadows on the GPU / світло й тіні ламп на GPU
+	{ "r__vol_depth_cut", 1, 0 },
+	{ "r__lamp_shadow_cut", 1, 0 },
+	{ "r__smap_pair", 1, 0 },
+	-- the particles, the tasks and the Lua collector on all cores / частинки, завдання і збирач Lua на всіх ядрах
+	{ "mt_particles", 1, 0 },
+	-- Written by Ivan Danko, 2026-12-10: the particle batch build ( part B, xrRender_console.cpp ): on = 1,
+	-- off = 0 ( the old way: each effect fills its own vertices )
+	-- Створено (Ivan Danko, 2026-12-10): пакетна збірка частинок ( частина B, xrRender_console.cpp ): увімк. = 1,
+	-- вимк. = 0 ( по-старому: кожен ефект заповнює свої вершини сам )
+	{ "mt_particles_geom", 1, 0 },
+	-- Written by Ivan Danko, 2026-12-10: Crowd F-2 - the particle effects skipped at the entry of the shadow maps'
+	-- searches ( xrRender_console.cpp, r__dsgraph_build.cpp )
+	-- Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефекти частинок пропускаються на вході пошуків карт тіней
+	-- ( xrRender_console.cpp, r__dsgraph_build.cpp )
+	{ "r__smap_ps_skip", 1, 0 },
+	{ "cpu_tasks", 1, 0 },
+	{ "lua_parallel_gc", 1, 0 },
+	-- the test rulers: 0 both ways ( they only measure, and cost time while "cpu_frame_stats 1" )
+	-- тестові лінійки: 0 в обох станах ( лише міряють і забирають час, коли "cpu_frame_stats 1" )
+	{ "r__occ_ruler", 0, 0 },
+	{ "r__caster_ruler", 0, 0 },
+	{ "g_spawn_lua_ruler", 0, 0 },
+}
+
+-- The developer mode, as the engine tests it ( script_storage.cpp, script_dev_mode ). A plain search: "-" is no
+-- pattern sign then.
+-- Режим розробника, як його перевіряє рушій ( script_storage.cpp, script_dev_mode ). Простий пошук: "-" тоді не
+-- знак шаблону.
+local function dev_mode()
+	local s = string.lower(command_line() or "")
+	return string.find(s, "-dev_mode", 1, true) ~= nil or string.find(s, "-developer_mode", 1, true) ~= nil
+end
+
+-- True when every command holds its "on" value / Так, коли кожна команда має значення «увімк.»
+local function all_on()
+	local c = get_console()
+	for _, v in ipairs(CMDS) do
+		if c:get_integer(v[1]) ~= v[2] then
+			return false
+		end
+	end
+	return true
+end
+
+-- The row, built as a one-line check box row of ui_sss_menu.script ( BuildPage ); its check box rows:k_fps_switch is
+-- in ui_sss_menu.xml and ui_sss_menu_16.xml. SelectRow shows data[ 4 ], the description.
+-- Рядок, побудований як однорядковий рядок прапорця ui_sss_menu.script ( BuildPage ); його прапорець
+-- rows:k_fps_switch є в ui_sss_menu.xml і ui_sss_menu_16.xml. SelectRow показує data[ 4 ], опис.
+function build(wnd, xml, id, page)
+	if id ~= "x" or not dev_mode() then
+		return
+	end
+	local row = xml:InitStatic("tpl:row_1", page)
+	local c = { data = { "c", KEY, "ui_sss_fps_switch", "ui_sss_fps_switch_desc", false, 1 } }
+	c.sel = xml:InitStatic("tpl:sel_1", row)
+	c.sel:Show(false)
+	c.cap = xml:Init3tButton("tpl:cap_1", row)
+	c.cap:TextControl():SetText(game.translate_string(c.data[3]))
+	wnd:Register(c.cap, "c_" .. KEY)
+	c.ctrl = xml:InitCheck("rows:k_" .. KEY, row)
+	wnd:Register(c.ctrl, "v_" .. KEY)
+	wnd.ctl[KEY] = c
+	wnd.fps = c
+end
+
+-- A click on the caption or on the box selects the row, as on every other row ( InitCallBacks )
+-- Клік по назві або по прапорцю вибирає рядок, як на кожному іншому рядку ( InitCallBacks )
+function callbacks(wnd)
+	if wnd.fps == nil then
+		return
+	end
+	wnd:AddCallback("c_" .. KEY, ui_events.BUTTON_CLICKED, function() wnd:OnPick(KEY) end, wnd)
+	wnd:AddCallback("v_" .. KEY, ui_events.BUTTON_CLICKED, function() wnd:OnPick(KEY) end, wnd)
+end
+
+-- On opening: the box shows the console, and that state is what "Apply" compares with
+-- При відкритті: прапорець показує консоль, і з цим станом порівнює «Застосувати»
+function read(wnd)
+	local f = wnd.fps
+	if f == nil then
+		return
+	end
+	f.open = all_on()
+	f.ctrl:SetCheck(f.open)
+end
+
+-- On "Apply": a changed box writes every command; an unchanged one writes nothing ( a mixed console stays as it is )
+-- На «Застосувати»: змінений прапорець пише кожну команду; незмінений не пише нічого ( змішана консоль лишається )
+function write(wnd)
+	local f = wnd.fps
+	if f == nil then
+		return
+	end
+	local on = f.ctrl:GetCheck()
+	if on == f.open then
+		return
+	end
+	local c = get_console()
+	for _, v in ipairs(CMDS) do
+		c:execute(v[1] .. " " .. (on and v[2] or v[3]))
+	end
+	f.open = on
+end
+
+-- "Defaults" of the page id ( nil = "All defaults" ): the box is ticked; "Apply" writes it
+-- «Типові» сторінки id ( nil = «Усі типові» ): прапорець вмикається; «Застосувати» пише його
+function default(wnd, id)
+	local f = wnd.fps
+	if f ~= nil and (id == nil or id == "x") then
+		f.ctrl:SetCheck(true)
+	end
+end

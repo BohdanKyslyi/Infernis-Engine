@@ -4,6 +4,17 @@
 #include "xrstring.h"
 
 XRCORE_API extern str_container* g_pStringContainer = NULL;
+// Written by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" ( xrEngine\xrSheduler.cpp ) - not 0: clean() frees
+// nothing. With "mt_scheduler 1 / 2" two threads change the plain reference counts of the strings at the same
+// time, so a count can drift to 0 while its string is still in use; xrEngine sets this at the first such frame and
+// never clears it: a string with a drifted count can live on in an object that outlives the level ( A-Life ). The
+// Monolith MT way: MT never frees the strings ( MT xrstring.h ).
+// Створено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" ( xrEngine\xrSheduler.cpp ) - не 0: clean() нічого
+// не звільняє. З "mt_scheduler 1 / 2" два потоки водночас змінюють прості лічильники посилань рядків, тож лічильник
+// може сповзти до 0, поки його рядок ще використовується; xrEngine задає це з першого такого кадру і ніколи не
+// скидає: рядок зі сповзлим лічильником може жити в об'єкті, що переживає рівень ( A-Life ). Як у Monolith MT:
+// MT ніколи не звільняє рядки ( MT xrstring.h ).
+XRCORE_API int g_str_container_hold = 0;
 #define HEADER 12 + sizeof(void*) // ref + len + crc + next
 
 #if 1
@@ -171,6 +182,10 @@ str_value* str_container::dock(str_c value) {
 }
 
 void str_container::clean() {
+    // Edited by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" - the hold above ( g_str_container_hold )
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" - утримання вище ( g_str_container_hold )
+    if (g_str_container_hold)
+        return;
     std::lock_guard<decltype(cs)> lock(cs);
     impl->clean();
 }
