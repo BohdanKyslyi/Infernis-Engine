@@ -10,6 +10,7 @@
 #include "../xrEngine/gamemtllib.h"
 #include "level.h"
 #include "string_table.h"
+#include <cstdlib>
 
 #define BULLET_MANAGER_SECTION "bullet_manager"
 
@@ -23,6 +24,13 @@ CCartridge::CCartridge() {
 void CCartridge::Load(LPCSTR section, u8 LocalAmmoType) {
     m_ammoSect = section;
     m_LocalAmmoType = LocalAmmoType;
+    m_hit_type = ALife::eHitTypeFireWound;
+    if (const LPCSTR hit_type = READ_IF_EXISTS(pSettings, r_string, section, "hit_type", nullptr)) {
+        char* end = nullptr;
+        const long value = std::strtol(hit_type, &end, 10);
+        if (end != hit_type && !*end && value >= 0 && value < ALife::eHitTypeMax)
+            m_hit_type = static_cast<ALife::EHitType>(value);
+    }
     param_s.kDist = pSettings->r_float(section, "k_dist");
     param_s.kDisp = pSettings->r_float(section, "k_disp");
     param_s.kHit = pSettings->r_float(section, "k_hit");
@@ -42,6 +50,12 @@ void CCartridge::Load(LPCSTR section, u8 LocalAmmoType) {
     param_s.impair = pSettings->r_float(section, "impair");
     param_s.fWallmarkSize = pSettings->r_float(section, "wm_size");
 
+    // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the ammo setting tracer_silenced of Anomaly
+    // (Monolith WeaponAmmo.cpp; read only here, as there).
+    // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - налаштування набоїв tracer_silenced з
+    // Anomaly (Monolith WeaponAmmo.cpp; читається лише тут, як там).
+    param_s.tracer_silenced = READ_IF_EXISTS(pSettings, r_bool, section, "tracer_silenced", false);
+
     m_flags.set(cfCanBeUnlimited | cfRicochet, TRUE);
     m_flags.set(cfMagneticBeam, FALSE);
 
@@ -59,14 +73,23 @@ void CCartridge::Load(LPCSTR section, u8 LocalAmmoType) {
 
     m_flags.set(cfExplosive, pSettings->r_bool(section, "explosive"));
 
-    bullet_material_idx = GMLib.GetMaterialIdx(WEAPON_MATERIAL_NAME);
+    const LPCSTR material = READ_IF_EXISTS(pSettings, r_string, section, "material", nullptr);
+    const auto material_it = material && material[0] ? GMLib.GetMaterialIt(material) : GMLib.LastMaterial();
+    bullet_material_idx = material_it != GMLib.LastMaterial()
+        ? u16(material_it - GMLib.FirstMaterial()) : GMLib.GetMaterialIdx(WEAPON_MATERIAL_NAME);
     VERIFY(u16(-1) != bullet_material_idx);
     VERIFY(param_s.fWallmarkSize > 0);
 
     m_InvShortName = CStringTable().translate(pSettings->r_string(section, "inv_name_short"));
 }
 
-CWeaponAmmo::CWeaponAmmo(void) {}
+// Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the cartridge parameters of an ammo box start from
+// their defaults, as in Monolith (CWeaponAmmo::CWeaponAmmo, cartridge_param.Init()): Load does not read
+// tracer_silenced, so without this the cartridges from an ammo box would carry a random value of it.
+// Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - параметри набоїв пачки починаються з типових
+// значень, як у Monolith (CWeaponAmmo::CWeaponAmmo, cartridge_param.Init()): Load не читає
+// tracer_silenced, тож без цього набої з пачки мали б випадкове його значення.
+CWeaponAmmo::CWeaponAmmo(void) { cartridge_param.Init(); }
 
 CWeaponAmmo::~CWeaponAmmo(void) {}
 

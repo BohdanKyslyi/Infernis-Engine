@@ -1,0 +1,142 @@
+// Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap with a console switch ( decided
+// 2026-12-02 ). Screen Space Shaders on / off ( ssfx_enable ): with SSS on the DX11 renderer defines
+// IE_SSFX_ENABLED and the first half is compiled - the game's own pass ( this file of the Call of
+// Pripyat base set, xray_infernis\Shaders_Vanilla_Call of Pripyat\shaders\r3, unchanged but for the switch at the
+// top of main( ) ) with the Enhanced Shaders pass beside it ( main_es ), which runs when
+// ssfx_es_tonemap.x = 1 ( the console command ssfx_es_tonemap, see common_functions.h ); with SSS off,
+// and on DX10, the game's own pass after #else, byte for byte.
+// Створено (Ivan Danko, 2026-12-03): тонмапінг Enhanced Shaders з перемикачем у консолі ( рішення
+// 2026-12-02 ). Screen Space Shaders увімкнено / вимкнено ( ssfx_enable ): з SSS рендер DX11 визначає
+// IE_SSFX_ENABLED і компілюється перша половина - власний прохід гри ( цей файл базового набору Call of
+// Pripyat, xray_infernis\Shaders_Vanilla_Call of Pripyat\shaders\r3, без змін, крім перемикача на початку
+// main( ) ) і поруч прохід Enhanced Shaders ( main_es ), який працює, коли ssfx_es_tonemap.x = 1
+// ( консольна команда ssfx_es_tonemap, див. common_functions.h ); без SSS і на DX10 - власний прохід
+// гри після #else, байт у байт.
+#ifdef IE_SSFX_ENABLED
+#include "common.h"
+/*
+struct         v2p
+{
+  float2 tc0:                TEXCOORD0;        // Texture coordinates         (for sampling maps)
+  float2 tc1:                TEXCOORD1;        // Texture coordinates         (for sampling maps)
+  float2 tc2:                TEXCOORD2;        // Texture coordinates         (for sampling maps)
+  float2 tc3:                TEXCOORD3;        // Texture coordinates         (for sampling maps)
+};
+*/
+
+uniform float4                b_params;
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Pixel
+// Ported by Ivan Danko, 2026-12-03, from Enhanced Shaders ( its Monolith copy,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\bloom_build.ps; its files name no author ): its main( ),
+// unchanged except the name ( main_es, no SV_Target: main( ) below calls it ). It reads the four taps
+// with the vertical step scaled by the aspect ratio ( screen_res ), keeps their average ( the game's
+// pass: their sum / 2 ) and writes 1 - b_params.x as alpha. With Screen Space Shaders this target
+// feeds only the exposure measurement ( bloom_luminance_1.ps ): the SSS bloom builds from its own
+// targets ( blender_ssfx.cpp ), and the stock bloom blur does not run ( r4_rendertarget_phase_bloom.cpp,
+// o.ssfx_bloom ).
+// Перенесення з Enhanced Shaders ( копія Monolith,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\bloom_build.ps; у його файлах автора не вказано ) - Ivan Danko,
+// 2026-12-03: його main( ) без змін, крім назви ( main_es, без SV_Target: його викликає main( ) нижче ).
+// Він читає чотири вибірки з вертикальним кроком, помноженим на співвідношення сторін ( screen_res ),
+// бере їхнє середнє ( прохід гри: їхня сума / 2 ) і пише 1 - b_params.x в альфу. Зі Screen Space
+// Shaders ця ціль живить лише вимірювання експозиції ( bloom_luminance_1.ps ): блум SSS будується з
+// власних цілей ( blender_ssfx.cpp ), а штатне розмиття блуму не виконується
+// ( r4_rendertarget_phase_bloom.cpp, o.ssfx_bloom ).
+float4 main_es ( p_build I )
+{
+    
+	float2 ratio = float2( 1/screen_res.x,1/screen_res.y).xy;  
+	
+    ratio.x = 1;  
+    //ratio.y = 1.77;  
+    //ratio.y = 0.5625;  
+    ratio.y = screen_res.x/screen_res.y;  
+	
+	float2	UVavg	= I.Tex0.xy;
+	
+	//adjust for aspect ratio
+	I.Tex0 = UVavg + ((I.Tex0 - UVavg) * ratio);
+	I.Tex1 = UVavg + ((I.Tex1 - UVavg) * ratio);
+	I.Tex2 = UVavg + ((I.Tex2 - UVavg) * ratio);
+	I.Tex3 = UVavg + ((I.Tex3 - UVavg) * ratio);
+	
+    // hi-rgb.base-lum
+	float3	s0	= s_image.Sample( smp_rtlinear, I.Tex0);
+	float3	s1	= s_image.Sample( smp_rtlinear, I.Tex1);
+	float3	s2	= s_image.Sample( smp_rtlinear, I.Tex2);
+	float3	s3	= s_image.Sample( smp_rtlinear, I.Tex3);
+
+
+	float3	avg	= ( (s0+s1) + (s2+s3) )/4;
+	/*
+	float	sum	= saturate(dot( avg, 1.h ));
+	avg	/= sum;
+	float	hi	= sum-b_params.x	;	// assume def_hdr equal to 3.0
+	*/
+	float	hi	= 1-b_params.x;
+	//float	hi	= 1;
+
+	return	float4( avg, hi );
+}
+
+float4 main ( p_build I ) : SV_Target
+{
+	// Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders pass ( main_es above ) when
+	// ssfx_es_tonemap.x = 1
+	// Змінено (Ivan Danko, 2026-12-03): прохід Enhanced Shaders ( main_es вище ), коли
+	// ssfx_es_tonemap.x = 1
+	[branch] if (ssfx_es_tonemap.x > 0.5f)
+		return main_es(I);
+        // hi-rgb.base-lum
+//        float3       	s0              =        tex2D           	(s_image,        I.tc0);
+//        float3         	s1              =        tex2D       		(s_image,        I.tc1);
+//        float3         	s2              =        tex2D       		(s_image,        I.tc2);
+//        float3         	s3             	=        tex2D    			(s_image,        I.tc3);
+	float3	s0	= s_image.Sample( smp_rtlinear, I.Tex0);
+	float3	s1	= s_image.Sample( smp_rtlinear, I.Tex1);
+	float3	s2	= s_image.Sample( smp_rtlinear, I.Tex2);
+	float3	s3	= s_image.Sample( smp_rtlinear, I.Tex3);
+
+
+	float3	avg	= ( (s0+s1) + (s2+s3) )/2;
+	float	hi	= dot( avg, 1.h )-b_params.x	;	// assume def_hdr equal to 3.0
+
+	return	float4( avg, hi );
+}
+#else
+#include "common.h"
+/*
+struct         v2p
+{
+  float2 tc0:                TEXCOORD0;        // Texture coordinates         (for sampling maps)
+  float2 tc1:                TEXCOORD1;        // Texture coordinates         (for sampling maps)
+  float2 tc2:                TEXCOORD2;        // Texture coordinates         (for sampling maps)
+  float2 tc3:                TEXCOORD3;        // Texture coordinates         (for sampling maps)
+};
+*/
+
+uniform float4                b_params;
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Pixel
+float4 main ( p_build I ) : SV_Target
+{
+        // hi-rgb.base-lum
+//        float3       	s0              =        tex2D           	(s_image,        I.tc0);
+//        float3         	s1              =        tex2D       		(s_image,        I.tc1);
+//        float3         	s2              =        tex2D       		(s_image,        I.tc2);
+//        float3         	s3             	=        tex2D    			(s_image,        I.tc3);
+	float3	s0	= s_image.Sample( smp_rtlinear, I.Tex0);
+	float3	s1	= s_image.Sample( smp_rtlinear, I.Tex1);
+	float3	s2	= s_image.Sample( smp_rtlinear, I.Tex2);
+	float3	s3	= s_image.Sample( smp_rtlinear, I.Tex3);
+
+
+	float3	avg	= ( (s0+s1) + (s2+s3) )/2;
+	float	hi	= dot( avg, 1.h )-b_params.x	;	// assume def_hdr equal to 3.0
+
+	return	float4( avg, hi );
+}
+#endif

@@ -421,12 +421,17 @@ set(AI_ACOVER_SMART_COVER_STORAGE_DESCRIPTION smart_cover_description.h
 set(AI_ASCRIPT_SCRIPTCLASSES_UI_UIWINDOWS_WINDOWS ui/UIDialogWnd.h
                                                   ui/UIHudEditor.h
                                                   ui/UIWeatherEditor.h
+                                                  ui/UILuaWorkbench.h
+                                                  ui/LuaWorkbench.h
+                                                  ui/WeatherEditorModel.h
                                                   ui/UIFrameLineWnd.h
                                                   ui/UIFrameWindow.h
                                                   ui/UIWindow.h
                                                   ui/UIDialogWnd.cpp
                                                   ui/UIHudEditor.cpp
                                                   ui/UIWeatherEditor.cpp
+                                                  ui/UILuaWorkbench.cpp
+                                                  ui/LuaWorkbench.cpp
                                                   ui/UIFrameLineWnd.cpp
                                                   ui/UIFrameWindow.cpp
                                                   ui/UIWindow.cpp
@@ -1647,7 +1652,27 @@ set(AI_ACOMPONENTS_DECISIONMANAGEMENT_ACTIONMANAGEMENT_ACTIONBASE action_base.h
 
 set(AI_ASCRIPT ../xrServerEntities/script_export_macroses.h
                ../xrServerEntities/script_export_space.h
-               ../xrServerEntities/script_space_forward.h)
+               ../xrServerEntities/script_space_forward.h
+               ssfx_script_bridge.h
+               ssfx_script_bridge.cpp
+               infernis_spawner_catalog.h
+               infernis_spawner_catalog_rules.h
+               infernis_spawner_catalog_filter.h
+               infernis_spawner_catalog.cpp
+               infernis_spawner_service.h
+               infernis_spawner_service_rules.h
+               infernis_spawner_service.cpp
+               infernis_spawner_runtime.h
+               infernis_spawner_runtime_state.h
+               infernis_spawner_runtime.cpp
+               infernis_spawner_world.h
+               infernis_spawner_world_rules.h
+               infernis_spawner_world.cpp
+               infernis_spawner_tools.h
+               infernis_spawner_tools_rules.h
+               infernis_spawner_tools.cpp
+               raypick.h
+               raypick.cpp)
 
 set(AI_ALIFE_UPDATE_MANAGER_STORAGE_MANAGER alife_storage_manager.h
                                             alife_storage_manager_inline.h
@@ -2059,7 +2084,9 @@ set(AI_ALIFE_SIMULATOR_BASE_REGISTRIES_SAFE_MAP_ITERATOR safe_map_iterator.h
                                                          safe_map_iterator_inline.h)
 
 set(AI_ASCRIPT_SCRIPTCLASSES_CONSOLE console_registrator.h
-                                     console_registrator_script.cpp)
+                                     shader_bus_script.h
+                                     console_registrator_script.cpp
+                                     shader_bus_script.cpp)
 
 set(AI_AMONSTERS_COMMON_COMPONENTS_MOTION_STATS ai/Monsters/ai_monster_motion_stats.h
                                                 ai/Monsters/ai_monster_motion_stats.cpp)
@@ -2896,11 +2923,13 @@ set(CORE_CLIENT_OBJECTS_ITEMS__AND__WEAPONS_HUDITEM hud_item_object.h
                                                     HudItem.h
                                                     HudSound.h
                                                     player_hud.h
+                                                    player_hud_backpack.h
                                                     player_hud_legs.h
                                                     hud_item_object.cpp
                                                     HudItem.cpp
                                                     HudSound.cpp
                                                     player_hud.cpp
+                                                    player_hud_backpack.cpp
                                                     player_hud_legs.cpp
                                                     player_hud_tune.cpp)
 
@@ -3890,6 +3919,9 @@ set_source_files_properties(ai/trader/ai_trader.cpp PROPERTIES COMPILE_FLAGS "/Y
 set_source_files_properties(ai/trader/trader_animation.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(alife_simulator.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(alife_simulator_base.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
+set_source_files_properties(ssfx_script_bridge.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
+set_source_files_properties(infernis_spawner_catalog.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
+set_source_files_properties(infernis_spawner_service.cpp infernis_spawner_runtime.cpp infernis_spawner_world.cpp infernis_spawner_tools.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(client_spawn_manager.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(console_commands.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(CustomMonster.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
@@ -4029,6 +4061,7 @@ set_source_files_properties(ui/UIRankingWnd.cpp PROPERTIES COMPILE_FLAGS "/Yupch
 set_source_files_properties(ui/UIScriptWnd.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(ui/UIWndCallback.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(ui/UIWpnParams.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
+set_source_files_properties(ui/UILuaWorkbench.cpp ui/LuaWorkbench.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(UIGameCustom.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(UIGameSP.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
 set_source_files_properties(UsableScriptObject.cpp PROPERTIES COMPILE_FLAGS "/Yupch_script.h /Fp\"${SCRIPT_PCH_FILE}\"")
@@ -4084,6 +4117,7 @@ set_source_files_properties(base_client_classes_script.cpp PROPERTIES HEADER_FIL
 set_source_files_properties(CarScript.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties(client_spawn_manager_script.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties(console_registrator_script.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
+set_source_files_properties(shader_bus_script.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties(cover_point_script.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties(ef_storage_script.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
 set_source_files_properties(ExplosiveScript.cpp PROPERTIES HEADER_FILE_ONLY TRUE)

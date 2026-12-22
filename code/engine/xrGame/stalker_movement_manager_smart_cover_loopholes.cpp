@@ -22,6 +22,9 @@
 #include "memory_manager.h"
 #include "enemy_manager.h"
 #include "ai_object_location.h"
+// Added by Ivan Danko, 2026-12-17: mt_bones_scope ( step (a) below )
+// Додано (Ivan Danko, 2026-12-17): mt_bones_scope ( крок (a) нижче )
+#include "xrRender/Kinematics.h"
 
 namespace smart_cover {
 shared_str transform_vertex(shared_str const& vertex_id, bool const& in);
@@ -550,6 +553,17 @@ void stalker_movement_manager_smart_cover::non_animated_change_loophole() {
     if (!m_current.cover())
         return;
 
+    // Written by Ivan Danko, 2026-12-17: step (a) of the plan of 2026-12-16 ( the review of 2026-12-16 ) - with
+    // "mt_scheduler" 1 / 2 this runs on the secondary thread ( CAI_Stalker::Think ) while the main thread draws and
+    // calculates the bones. The planner changes this NPC's bone callbacks, their params and its animations here
+    // ( smart_cover_loophole_planner_actions.cpp, the aimers ), so the skeleton's bone lock
+    // ( IKinematics::mt_bones_lock ) is held over it. In Monolith MT the game code takes no lock for these writes.
+    // Створено (Ivan Danko, 2026-12-17): крок (a) плану від 2026-12-16 ( перевірка 2026-12-16 ) - з "mt_scheduler"
+    // 1 / 2 це йде в другому потоці ( CAI_Stalker::Think ), поки головний потік малює й рахує кістки. Тут планувальник
+    // змінює зворотні виклики кісток цього NPC, їхні параметри та його анімації ( smart_cover_loophole_planner_actions.cpp,
+    // aimers ), тож над ним тримається замок кісток скелета ( IKinematics::mt_bones_lock ). У Monolith MT код гри не
+    // бере замка для цих записів.
+    const mt_bones_scope bones_lock(smart_cast<IKinematics*>(object().Visual()));
     m_animation_selector->on_animation_end();
     m_animation_selector->planner().update();
 }

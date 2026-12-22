@@ -3,6 +3,9 @@
 
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
+// Written by Ivan Danko, 2026-12-09: ruler N-0 - the hook of the frame measurement ( snd_source_hook.h )
+// Створено (Ivan Danko, 2026-12-09): замір N-0 - гачок заміру кадру ( snd_source_hook.h )
+#include "snd_source_hook.h"
 #include <sys/stat.h>
 
 static bool source_file_exists(LPCSTR name) {
@@ -23,7 +26,29 @@ bool snd_localized_exists(LPCSTR name) {
     return source_file_exists(localized);
 }
 
+// Written by Ivan Danko, 2026-12-09: ruler N-0 ( snd_source_hook.h ) - the hook xrEngine sets while "cpu_frame_stats 1", and one
+// i_create_source call measured for it ( what 0 ); the load of a new source is measured apart ( what 1 )
+// Створено (Ivan Danko, 2026-12-09): замір N-0 ( snd_source_hook.h ) - гачок, який xrEngine ставить, поки "cpu_frame_stats 1", і
+// один виклик i_create_source, виміряний для нього ( what 0 ); завантаження нового джерела вимірюється окремо ( what 1 )
+XRSOUND_API void (*g_snd_source_hook)(u32 what, u64 ticks) = nullptr;
+
+namespace {
+struct snd_source_time {
+    const u64 start;
+    snd_source_time() : start(g_snd_source_hook ? CPU::QPC() : 0) {}
+    ~snd_source_time() {
+        if (start && g_snd_source_hook)
+            g_snd_source_hook(0, CPU::QPC() - start);
+    }
+    snd_source_time(const snd_source_time&) = delete;
+    snd_source_time& operator=(const snd_source_time&) = delete;
+};
+} // namespace
+
 CSoundRender_Source* CSoundRender_Core::i_create_source(LPCSTR name) {
+    // Written by Ivan Danko, 2026-12-09: ruler N-0 - this call measured ( snd_source_time above )
+    // Створено (Ivan Danko, 2026-12-09): замір N-0 - цей виклик вимірюється ( snd_source_time вище )
+    const snd_source_time snd_time;
     // Search
     string_path id;
     xr_strcpy(id, name);
@@ -53,7 +78,12 @@ CSoundRender_Source* CSoundRender_Core::i_create_source(LPCSTR name) {
 
     // Load a _new one
     CSoundRender_Source* S = xr_new<CSoundRender_Source>();
+    // Written by Ivan Danko, 2026-12-09: ruler N-0 - the load of a new source measured apart
+    // Створено (Ivan Danko, 2026-12-09): замір N-0 - завантаження нового джерела вимірюється окремо
+    const u64 snd_load = g_snd_source_hook ? CPU::QPC() : 0;
     S->load(id);
+    if (snd_load && g_snd_source_hook)
+        g_snd_source_hook(1, CPU::QPC() - snd_load);
     s_sources.push_back(S);
     return S;
 }

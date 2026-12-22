@@ -85,3 +85,33 @@ void CRenderTarget::phase_smap_spot_tsh(light* L) {
         RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
     }
 }
+
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( "r__smap_pair", KB gpu_frame.md "Item B" ). One
+// lamp fills a 2048 atlas ( ssfx_shadows 1536 .. 2048 ), so each atlas was cleared and drawn while the lamps of the
+// atlas before still read the SAME depth texture: the GPU had to finish those reads first. Now the atlases go in turn
+// between two depth textures of the same size and format: before an atlas the pair swaps. rt_smap_depth ( the depth
+// view ) and the shader texture r2_RT_smap_depth always name the same texture ( they swap together ), so every pass
+// reads what it drew: the same picture, bit for bit. The second texture is made here at the first swap; while it is
+// missing or differs, one atlas stays as before.
+// Створено (Ivan Danko, 2026-12-09): план GPU, проєкт S4 ( "r__smap_pair", база gpu_frame.md "Item B" ). Одна
+// лампа заповнює атлас 2048 ( ssfx_shadows 1536 .. 2048 ), тож кожен атлас очищувався й малювався, поки лампи
+// попереднього атласу ще читали ТУ САМУ текстуру глибини: GPU мусив спершу завершити ці читання. Тепер атласи йдуть
+// по черзі між двома текстурами глибини одного розміру й формату: перед атласом пара обмінюється. rt_smap_depth
+// ( вигляд глибини ) і текстура шейдера r2_RT_smap_depth завжди означають ту саму текстуру ( обмінюються разом ),
+// тож кожен прохід читає те, що намалював: та сама картинка, біт у біт. Друга текстура створюється тут при першому
+// обміні; поки її немає або вона інша, лишається один атлас, як раніше.
+void CRenderTarget::smap_pair_swap() {
+    if (!rt_smap_depth2)
+        rt_smap_depth2.create("$user$smap_depth2", rt_smap_depth->dwWidth, rt_smap_depth->dwHeight,
+                              rt_smap_depth->fmt);
+    CRT* a = &*rt_smap_depth;
+    CRT* b = &*rt_smap_depth2;
+    if (!a->pSurface || !a->pZRT || !a->pTexture || !b->pSurface || !b->pZRT || !b->pTexture ||
+        !b->pTexture->get_SRView() || b->dwWidth != a->dwWidth || b->dwHeight != a->dwHeight || b->fmt != a->fmt)
+        return;
+    std::swap(a->pSurface, b->pSurface);
+    std::swap(a->pZRT, b->pZRT);
+    a->pTexture->surface_swap(&*b->pTexture);
+    RCache.texture_forget(&*a->pTexture);
+    RCache.texture_forget(&*b->pTexture);
+}

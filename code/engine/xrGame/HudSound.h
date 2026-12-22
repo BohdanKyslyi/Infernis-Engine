@@ -67,6 +67,8 @@ public:
     void LoadSound(LPCSTR section, LPCSTR line, LPCSTR alias, bool exclusive = false,
                    int type = sg_SourceType);
 
+    void ReloadSound(LPCSTR section, LPCSTR line, LPCSTR alias, bool exclusive, int type);
+
     void SetPosition(LPCSTR alias, const Fvector& pos);
     void StopAllSounds();
 };

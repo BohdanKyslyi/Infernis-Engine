@@ -66,10 +66,57 @@ public:
     virtual void set_color(float r, float g, float b) = 0;
     virtual void set_hud_mode(bool b) = 0;
     virtual bool get_hud_mode() = 0;
+    // Screen Space Shaders: the actor's own torch is excluded from the SSS spot pass.
+    // Not pure - renderers without SSS simply ignore it.
+    virtual void set_is_playerlight(bool){};
     virtual ~IRender_Light();
 };
+// Ported by Ivan Danko, 2026-12-17, from Monolith MT (author themrdemonized; MT light.cpp light::destroy, r4.cpp
+// CRender::OnFrame): the deferred delete of a light. When the last handle of a light is let go while the secondary
+// thread runs beside the render ( step 1.1 "mt_scheduler": object updates there let their lights go ), the light goes
+// dark at once ( set_active(false), as in MT ) and is deleted after the secondary thread is joined ( device.cpp
+// on_idle, mt_window(false) ): the render of that frame never meets a deleted light ( the crash in light::get_LOD,
+// 2026-12-17 ). Out of that window a light is deleted at once, as before. Unlike MT: the count reaching 0 is caught
+// ( MT catches only destroy() and keeps the light by the shared spatial ISpatialShared, which this engine does not
+// have ), so a handle let go by "=" or together with its owner is caught too; the queue is in the engine, so R1-R4
+// have it and no renderer file changes.
+// Перенесення з Monolith MT (автор themrdemonized; light.cpp light::destroy, r4.cpp CRender::OnFrame у MT) -
+// Ivan Danko, 2026-12-17: відкладене видалення світла. Коли останній вказівник на світло відпускають, поки другий
+// потік працює поруч із рендером ( крок 1.1 "mt_scheduler": оновлення об'єктів там відпускають їхнє світло ), світло
+// гасне одразу ( set_active(false), як у MT ) і видаляється після приєднання другого потоку ( device.cpp on_idle,
+// mt_window(false) ): рендер цього кадру ніколи не зустрічає видалене світло ( виліт у light::get_LOD, 2026-12-17 ).
+// Поза цим вікном світло видаляється одразу, як раніше. На відміну від MT: ловиться лічильник, що дійшов до 0 ( MT
+// ловить лише destroy() і тримає світло спільним просторовим об'єктом ISpatialShared, якого в цьому рушії немає ),
+// тож вказівник, відпущений через "=" або разом із власником, теж ловиться; черга - в рушії, тож вона є в R1-R4, і
+// жоден файл рендера не змінюється.
 struct ENGINE_API resptrcode_light : public resptr_base<IRender_Light> {
     void destroy() { _set(NULL); }
+    ICF void _set(IRender_Light* rhs) {
+        if (0 != rhs)
+            _InterlockedExchangeAdd(reinterpret_cast<volatile long*>(&rhs->dwReference), 1);
+        _dec();
+        p_ = rhs;
+    }
+    ICF void _set(resptr_base<IRender_Light> const& rhs) { _set(rhs._get()); }
+    // device.cpp on_idle: true before the secondary thread is let run beside the render, false after it is joined
+    // ( false deletes the lights kept in the window; the main thread )
+    // device.cpp on_idle: true перед тим, як другий потік пускають працювати поруч із рендером, false після його
+    // приєднання ( false видаляє світло, збережене у вікні; головний потік )
+    static void mt_window(bool open);
+
+protected:
+    void _dec() {
+        if (0 == p_)
+            return;
+        if (1 == _InterlockedExchangeAdd(reinterpret_cast<volatile long*>(&p_->dwReference), -1)) {
+            IRender_Light* last = p_;
+            p_ = 0;
+            release_last(last);
+        }
+    }
+    // the count reached 0: in the window - dark at once, deleted at mt_window(false); out of it - deleted at once
+    // лічильник дійшов до 0: у вікні - гасне одразу, видаляється в mt_window(false); поза ним - видаляється одразу
+    static void release_last(IRender_Light* L);
 };
 typedef resptr_core<IRender_Light, resptrcode_light> ref_light;
 
@@ -172,6 +219,7 @@ public:
 
 public:
     // options
+    bool hud_loading = false; // SSFX: models created now are HUD models
     s32 m_skinning;
     s32 m_MSAASample;
 
@@ -264,6 +312,7 @@ public:
 
     // Models
     virtual IRenderVisual* model_CreateParticles(LPCSTR name) = 0;
+    virtual bool model_HasParticles(LPCSTR) { return false; }
     //	virtual IRender_DetailModel*	model_CreateDM			(IReader*	F)								=
     //0;  virtual IRenderDetailModel*		model_CreateDM			(IReader*
     // F)								= 0;  virtual IRenderVisual*
@@ -308,6 +357,9 @@ public:
     virtual void rmFar() = 0;
     virtual void rmNormal() = 0;
     virtual u32 memory_usage() = 0;
+    // Monolith (Swartz): actor shadow. Only the DX11 renderer overrides it, the others stay
+    // stock and report the normal phase.
+    virtual u32 active_phase() { return 0; }
 
     // Constructor/destructor
     virtual ~IRender_interface();

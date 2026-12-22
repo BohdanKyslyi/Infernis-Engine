@@ -1,0 +1,54 @@
+// Written by Ivan Danko, 2026-12-07: the new grass system ( "r__grass_gpu 1" ) - the shadow pixel shader of the
+// Screen Space Shaders grass ( deffer_grass.vs / deffer_grass_gpu.vs, details_blend.s ). The sun cascades and the lamps
+// drew this grass with deffer_grass.ps, the full G-buffer shader ( 3 textures, normals, colour, motion vectors ), while
+// a shadow map keeps only depth. This shader keeps only what cuts the blade's shape, line for line as deffer_grass.ps
+// does it without MSAA: the alpha test of the base texture ( sload -> tbase; UpdateTC is empty for this shader - no
+// USE_PARALLAX / USE_STEEPPARALLAX ) and the dither of a blade that fades in or out ( I.M1.x = the blade's alpha ).
+// The same shadow, without the G-buffer work. The engine takes it only for the shadow twins of the grass
+// ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps; not made with MSAA on ); colour writes are off there.
+// Створено (Ivan Danko, 2026-12-07): нова система трави ( "r__grass_gpu 1" ) - тіньовий піксельний шейдер трави
+// Screen Space Shaders ( deffer_grass.vs / deffer_grass_gpu.vs, details_blend.s ). Каскади сонця й лампи малювали цю
+// траву шейдером deffer_grass.ps - повним шейдером G-буфера ( 3 текстури, нормалі, колір, вектори руху ), а карта
+// тіней зберігає лише глибину. Цей шейдер лишає тільки те, що вирізає форму травинки, рядок у рядок як deffer_grass.ps
+// без MSAA: альфа-тест базової текстури ( sload -> tbase; UpdateTC для цього шейдера порожній - немає USE_PARALLAX /
+// USE_STEEPPARALLAX ) і дизеринг травинки, що з'являється чи зникає ( I.M1.x = альфа травинки ). Та сама тінь без
+// роботи G-буфера. Рушій бере його лише для тіньових двійників трави ( xrRenderPC_R4\r4_grass_gpu.cpp,
+// grass_gpu_twin_ps; з MSAA їх не роблять ); запис кольору там вимкнено.
+#include "common.h"
+// Written by Ivan Danko, 2026-12-08: design G2 - the packed values of deffer_grass_gpu.vs / упаковані значення
+#include "grass_gpu_io.h"
+
+// deffer_grass.ps:18-24
+static float DITHER_THRESHOLDS[16] =
+{
+	1.0 / 17.0,  9.0 / 17.0,  3.0 / 17.0, 11.0 / 17.0,
+	13.0 / 17.0,  5.0 / 17.0, 15.0 / 17.0,  7.0 / 17.0,
+	4.0 / 17.0, 12.0 / 17.0,  2.0 / 17.0, 10.0 / 17.0,
+	16.0 / 17.0,  8.0 / 17.0, 14.0 / 17.0,  6.0 / 17.0
+};
+
+// Edited by Ivan Danko, 2026-12-08: design G2 - p_grass_gpu ( grass_gpu_io.h ): I.na.w = the blade's alpha
+// ( was I.M1.x )
+// Змінено (Ivan Danko, 2026-12-08): проєкт G2 - p_grass_gpu ( grass_gpu_io.h ): I.na.w = альфа травинки
+// ( було I.M1.x )
+float4 main(p_grass_gpu I) : SV_Target
+{
+	// deffer_grass.ps:51-54 ( sload.h: S.base = tbase(I.tcdh) = s_base.Sample(smp_base, tc) ): the alpha test
+	// deffer_grass.ps:51-54 ( sload.h: S.base = tbase(I.tcdh) = s_base.Sample(smp_base, tc) ): альфа-тест
+	float4 base = s_base.Sample(smp_base, I.tcdh.xy);
+	clip(base.w - def_aref);
+
+	// deffer_grass.ps:101-108: the dither of a fading blade / дизеринг травинки, що з'являється чи зникає
+	float4 Postc = mul(m_P, float4(I.position.xyz, 1));
+	float2 tc = (Postc.xy / Postc.w) * float2(0.5f, -0.5f) + 0.5f;
+
+	float2 dither_uv = tc * screen_res.xy; // Aspect ratio
+	uint dither_idx = (uint(dither_uv.x) % 4) * 4 + uint(dither_uv.y) % 4;
+
+	// Edited by Ivan Danko, 2026-12-08: design G2 - I.na.w ( was I.M1.x ) / I.na.w ( було I.M1.x )
+	clip(I.na.w - DITHER_THRESHOLDS[dither_idx]);
+
+	// no colour is written ( colour writes are off ); alpha 1 = full coverage
+	// колір не пишеться ( запис кольору вимкнено ); альфа 1 = повне покриття
+	return float4(0, 0, 0, 1);
+}

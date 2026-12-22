@@ -1,5 +1,7 @@
 #pragma once
 
+class CCustomDetector;
+
 #include "weapon.h"
 #include "hudsound.h"
 #include "ai_sounds.h"
@@ -10,6 +12,8 @@ class ENGINE_API CMotionDef;
 //заканчиваем стрельбу, только, если кончились патроны
 #define WEAPON_ININITE_QUEUE -1
 
+class CController;
+
 class CWeaponMagazined : public CWeapon {
 private:
     typedef CWeapon inherited;
@@ -17,9 +21,10 @@ private:
 protected:
     //звук текущего выстрела
     shared_str m_sSndShotCurrent;
+    bool m_has_breechblock_sound = false;
+    bool m_has_shot_jam_sound = false;
 
     //дополнительная информация о глушителе
-    LPCSTR m_sSilencerFlameParticles;
     LPCSTR m_sSilencerSmokeParticles;
 
     ESoundTypes m_eSoundShow;
@@ -44,6 +49,8 @@ protected:
     virtual void switch2_Showing();
 
     virtual void OnShot();
+    virtual LPCSTR ShotSound() const { return m_sSndShotCurrent.c_str(); }
+    virtual bool JamPreventsShot() const { return false; }
 
     virtual void OnEmptyClick();
 
@@ -56,7 +63,7 @@ protected:
 
 protected:
     virtual void ReloadMagazine();
-    int GetAmmoMagSize() const override { return iMagazineSize + (HasChamberRound() ? 1 : 0); }
+    int GetAmmoMagSize() const override;
     virtual bool HasChamberRound() const { return m_chamber_round; }
     void ApplySilencerKoeffs();
     void ResetSilencerKoeffs();
@@ -74,6 +81,10 @@ public:
     virtual CWeaponMagazined* cast_weapon_magazined() { return this; }
 
     virtual void SetDefaults();
+    bool CanFireTelekinetically() const;
+    const Fvector& TelekineticMuzzle();
+    void FireTelekineticShot(CObject& shooter, const Fvector& pos, const Fvector& dir);
+
     virtual void FireStart();
     virtual void FireEnd();
     virtual void Reload();
@@ -88,6 +99,7 @@ public:
     virtual bool Attach(PIItem pIItem, bool b_send_event);
     virtual bool Detach(const char* item_section_name, bool b_spawn_item);
     bool DetachScope(const char* item_section_name, bool b_spawn_item);
+    bool IsAddonCompatible(PIItem addon) const;
     virtual bool CanAttach(PIItem pIItem);
     virtual bool CanDetach(const char* item_section_name);
 
@@ -96,6 +108,17 @@ public:
     virtual bool Action(u16 cmd, u32 flags);
     bool IsAmmoAvailable();
     virtual void UnloadMagazine(bool spawn_ammo = true);
+    bool RequestMagazineUnload(bool animate);
+    enum class SilencerActionResult { UseDefault, Busy, Started };
+    SilencerActionResult RequestSilencerAction(PIItem silencer, LPCSTR detach_section = nullptr);
+    enum class DetectorTransition { Prepare, Draw, Finish };
+    bool RequestDetectorTransition(DetectorTransition phase);
+    bool RequestControllerAttack(CController& attacker);
+    bool IsControllerAttackActive() const {
+        return GetState() == eControllerAttack || GetNextState() == eControllerAttack;
+    }
+    float RechargeProgress() const;
+    bool ImmediatelyRestoreDetector() const { return m_restore_detector_after_reload; }
 
     virtual bool GetBriefInfo(II_BriefInfo& info);
 
@@ -111,6 +134,8 @@ public:
 protected:
     //максимальный размер очереди, которой можно стрельнуть
     int m_iQueueSize;
+    int m_max_queue_size = 0;
+    int EffectiveQueueSize() const;
     //количество реально выстреляных патронов
     int m_iShotNum;
     //после какого патрона, при непрерывной стрельбе, начинается отдача (сделано из-за Абакана)
@@ -131,12 +156,113 @@ protected:
     xr_vector<s8> m_aFireModes;
     int m_iCurFireMode;
     int m_iPrefferedFireMode;
+    void ChangeFireMode(int step);
+    shared_str m_fire_mode_motion;
+    u32 m_fire_mode_duration = 0;
+    float m_fBaseDispersionedBulletsTimeDelta = 0.f;
+    float m_fSingleShotsTimeDelta = 0.f;
+    float m_recharge_time = 0.f;
+    u32 m_last_recharge_shot = 0;
+    bool m_has_recharge_shot = false;
+    bool m_telekinetic_flame_active = false;
+    LPCSTR TelekineticRocketSection() const;
+
+    float m_autoaim_time = 0.f;
+    shared_str m_autoaim_modes;
+    BOOL m_autoaim_only_alive = FALSE;
+    BOOL m_autoaim_ignore_dead = FALSE;
+    BOOL m_autoaim_cancel = FALSE;
+    BOOL m_autoaim_after_release = FALSE;
+    bool m_autoaim_waiting = false;
+    bool m_autoaim_trigger_held = false;
+    u32 m_autoaim_start_time = 0;
+
+    float ActiveAutoAimTime();
+    bool AutoAimAllowsShot(const Fvector& origin, const Fvector& direction, float wait);
+    bool PlayHudActionSound(const shared_str& motion);
+    shared_str MaskedHudMotion(LPCSTR motion, LPCSTR prefix) const;
+    shared_str m_unload_motion;
+    u32 m_unload_commit_time = 0;
+    u32 m_unload_duration = 0;
+    bool m_unload_committed = false;
+    bool m_has_unload_sound = false;
+    void StartMagazineUnload();
+    void UpdateMagazineUnload();
+
+    shared_str m_silencer_action_motion;
+    shared_str m_silencer_to_detach;
+    u32 m_silencer_detach_time = 0;
+    u32 m_silencer_action_duration = 0;
+    bool m_has_silencer_attach_sound = false;
+    bool m_has_silencer_detach_sound = false;
+    void StartSilencerAction();
+    void UpdateSilencerAction();
+    void UpdateMuzzleParticles();
+
+    shared_str m_detector_transition_motion;
+    DetectorTransition m_detector_transition_phase = DetectorTransition::Prepare;
+    u32 m_detector_transition_duration = 0;
+    bool m_has_detector_prepare_sound = false;
+    bool m_has_detector_finish_sound = false;
+    void StartDetectorTransition();
+    void UpdateDetectorTransition();
+
+    enum class ControllerPhase { Prepare, Recover, Shot, GrenadeShot };
+    ControllerPhase m_controller_phase = ControllerPhase::Prepare;
+    u16 m_controller_attacker = u16(-1);
+    u32 m_controller_phase_start = 0;
+    u32 m_controller_phase_duration = 0;
+    shared_str m_controller_prepare_motion;
+    bool m_has_controller_prepare_sound = false;
+    bool m_has_controller_recovery_sound = false;
+    shared_str ControllerMotion(LPCSTR base);
+    u32 PlayControllerMotion(const shared_str& motion, LPCSTR fallback_sound);
+    void StartControllerAttack();
+    void UpdateControllerAttack();
+    void FireControllerShot();
+    void PlayMagazineShotEffects();
+    void PlayMagazineShotSound();
+    void StopCyclicShotSound();
+    shared_str m_cyclic_shot_sound;
+
+    s32 HudLockTime(LPCSTR prefix, LPCSTR motion) const;
+    bool PlayMagazineReloadMotion(const shared_str& motion, BOOL mix);
+    void CommitMagazineReload();
+    void UpdateMagazineReloadTiming();
+    bool m_timed_magazine_reload = false;
+    bool m_magazine_reload_committed = false;
+    bool m_restore_detector_after_reload = false;
+    u32 m_magazine_reload_commit_time = 0;
+    u32 m_magazine_reload_end_time = 0;
+
+    bool PlayTimedHudTransition(const shared_str& motion);
+    bool IsHudTransitionLocked() const;
+    bool HandleTimedFireInput(u32 flags);
+    bool ShouldDelayAimExit();
+    bool DeferAimExit() override;
+    void UpdateTimedHudInput();
+    shared_str SprintTransitionMotion(bool entering) const;
+    bool TryPlaySprintTransition(u32 movement);
+    shared_str m_timed_hud_motion;
+    u32 m_hud_transition_start = 0;
+    u32 m_hud_transition_lock = 0;
+    bool m_deferred_hud_shot = false;
+    bool m_deferred_aim_exit = false;
+    bool m_fire_press_blocked_by_aim = false;
+    bool IsEnteringAim();
+    bool HasFireActionInProgress();
 
     //переменная блокирует использование
     //только разных типов патронов
     bool m_bLockType;
     bool m_chamber_round;
+    bool m_gunslinger_movement_idles = false;
+    float m_upgrade_scope_zoom = 0.f;
+    float m_upgrade_ironsight_zoom = 0.f;
+    u32 m_previous_hud_movement = 0;
     int m_reload_target_capacity;
+    xr_vector<shared_str> m_ammo_capacity_upgrades;
+    int AmmoCapacity(u8 ammo_type) const;
 
 public:
     virtual void OnZoomIn();
@@ -150,6 +276,9 @@ public:
     virtual void load(IReader& input_packet);
 
 protected:
+    void OnUpgradeHudChanged() override;
+    shared_str WeaponActionMotion(LPCSTR base) const override;
+    int FireModeForHudBones() const override { return GetQueueSize(); }
     virtual bool install_upgrade_impl(LPCSTR section, bool test);
 
 protected:
@@ -168,7 +297,27 @@ protected:
     LPCSTR ReloadMotion(bool launcher = false) const;
     LPCSTR ReloadSound() const;
     LPCSTR OptionalHudMotion(LPCSTR preferred, LPCSTR fallback) const;
+    bool IsLastRoundJam() const;
+    bool IsReloadAmmoChange() const;
+    CCustomDetector* ReloadDetector() const;
+    shared_str DetectorReloadMotion(CCustomDetector* detector) const;
+    shared_str AmmoChangeReloadMotion(LPCSTR suffix, CCustomDetector* detector = nullptr) const;
+    LPCSTR ShootMotion(LPCSTR fallback) const;
+    virtual LPCSTR StateMotion(LPCSTR normal, LPCSTR empty, LPCSTR jammed) const;
+    void PlayDryFireMotion(LPCSTR normal, LPCSTR aimed);
+    virtual shared_str SelectDryFireMotion(LPCSTR normal, LPCSTR aimed) const;
+    virtual shared_str HudStateVariant(LPCSTR base, LPCSTR fallback) const;
+    bool IsAimTransitionPlaying() const;
+    bool RollForLightMisfire() const;
+    void PlayLightMisfire();
     virtual void PlayAnimAim();
+    void PlayAimTransition(bool entering);
+    bool IsRecoveringFromShot() const;
+    bool CanPlayHipIdleDuringRecharge();
+    void UpdateGunslingerMovementIdle();
+    shared_str GunslingerMovementIdle(u32 movement) const;
+    BOOL MixShootMotion() const;
+    void PlayFireMotion(const shared_str& motion);
 
     virtual int ShotsFired() { return m_iShotNum; }
     virtual float GetWeaponDeterioration();

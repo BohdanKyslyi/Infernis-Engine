@@ -58,34 +58,18 @@ void CFontManager::InitializeFonts() {
     pFontStat->SetInterval(0.75f, 1.0f);
 }
 
-LPCSTR CFontManager::GetFontTexName(LPCSTR section) {
-    static const char* tex_names[] = { "texture800", "texture", "texture1600" };
-    int def_idx = 1; // default 1024x768
-    int idx = def_idx;
-#if 0
-	u32 w = Device.dwWidth;
-
-	if(w<=800)		idx = 0;
-	else if(w<=1280)idx = 1;
-	else 			idx = 2;
-#else
-    u32 h = Device.dwHeight;
-
-    if (h <= 600)
-        idx = 0;
-    else if (h < 1024)
-        idx = 1;
-    else
-        idx = 2;
-#endif
-
-    while (idx >= 0) {
-        if (pSettings->line_exist(section, tex_names[idx]))
-            return pSettings->r_string(section, tex_names[idx]);
-        --idx;
-    }
-    return pSettings->r_string(section, tex_names[def_idx]);
-}
+// Edited by Ivan Danko, 2026-12-03: the font atlas by the screen height, ported from Monolith 2026.9.12
+// ( src\xrGame\HUDManager.cpp:71 ): GetFontTextureName( ) ( xrEngine\GameFont.cpp ) replaces the stock choice of
+// texture800 / texture / texture1600 by Device.dwHeight ( <= 600 / < 1024 / else ), which gave 1080p, 2K and
+// 4K the same atlas. Declared here, not in GameFont.h as in Monolith: GameFont.h is in the precompiled header
+// of xrGame ( xrGame\StdAfx.h:42 ), a change there rebuilds all of xrGame.
+// Змінено (Ivan Danko, 2026-12-03): атлас шрифту за висотою екрана, перенесено з Monolith 2026.9.12
+// ( src\xrGame\HUDManager.cpp:71 ): GetFontTextureName( ) ( xrEngine\GameFont.cpp ) замінює стоковий вибір
+// texture800 / texture / texture1600 за Device.dwHeight ( <= 600 / < 1024 / інакше ), який давав 1080p, 2K і
+// 4K той самий атлас. Оголошено тут, а не в GameFont.h, як у Monolith: GameFont.h входить до
+// передкомпільованого заголовка xrGame ( xrGame\StdAfx.h:42 ), його зміна перебудовує весь xrGame.
+ENGINE_API LPCSTR GetFontTextureName(LPCSTR section);
+LPCSTR CFontManager::GetFontTexName(LPCSTR section) { return GetFontTextureName(section); }
 
 void CFontManager::InitializeFont(CGameFont*& F, LPCSTR section, u32 flags) {
     LPCSTR font_tex_name = GetFontTexName(section);

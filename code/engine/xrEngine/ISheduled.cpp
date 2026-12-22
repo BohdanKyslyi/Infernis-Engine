@@ -2,10 +2,21 @@
 #include "xrSheduler.h"
 #include "xr_object.h"
 
+// Written by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" - b_main took a spare bit ( ISheduled.h ): the
+// scheduler's data of an object stays one u32, so no object grows and no offset moves
+// Створено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" - b_main зайняв вільний біт ( ISheduled.h ): дані
+// планувальника в об'єкті лишаються одним u32, тож жоден об'єкт не росте й жоден зсув не змінюється
+static_assert(sizeof(ISheduled::shedule) == sizeof(u32), "ISheduled::shedule must stay one u32");
+
 ISheduled::ISheduled() {
     shedule.t_min = 20;
     shedule.t_max = 1000;
     shedule.b_locked = FALSE;
+    // Written by Ivan Danko, 2026-12-11: step 1.1 "mt_scheduler" - any thread may update the object, unless the
+    // object says otherwise ( PS_instance.cpp )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.1 "mt_scheduler" - будь-який потік може оновлювати об'єкт, якщо
+    // об'єкт не каже інакше ( PS_instance.cpp )
+    shedule.b_main = FALSE;
 #ifdef DEBUG
     dbg_startframe = 1;
     dbg_update_shedule = 0;

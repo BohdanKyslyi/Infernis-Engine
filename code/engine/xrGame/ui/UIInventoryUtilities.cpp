@@ -211,8 +211,10 @@ const ui_shader& InventoryUtilities::GetWeaponUpgradeIconsShader() {
 }
 
 void InventoryUtilities::SetUpgradeIconShader(CUIStatic& icon, LPCSTR section, bool weapon) {
-    if (pSettings && section && pSettings->line_exist(section, "upgr_icons_texture")) {
-        LPCSTR texture = pSettings->r_string(section, "upgr_icons_texture");
+    if (pSettings && section) {
+        LPCSTR texture = READ_IF_EXISTS(pSettings, r_string, section, "upgr_icons_texture", nullptr);
+        if (!texture || !texture[0])
+            texture = READ_IF_EXISTS(pSettings, r_string, section, "upgrade_icon_texture", nullptr);
         if (texture && texture[0]) {
             icon.CreateShader(texture, "hud\\default");
             return;

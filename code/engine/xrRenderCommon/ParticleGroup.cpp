@@ -169,7 +169,17 @@ void CParticleGroup::SItem::Clear() {
     GetVisuals(visuals);
     for (auto* visual : visuals) {
         IRenderVisual* pVisual = smart_cast<IRenderVisual*>(visual);
+#if RENDER == R_R4
+        // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the parts of the
+        // group go into the deferred delete queue of step 4c ( donor ParticleGroup.cpp Clear ); the visual itself is
+        // deleted at the top of the next CRender::OnFrame, on the main thread.
+        // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - частини групи
+        // йдуть у чергу відкладеного видалення кроку 4в ( Clear з ParticleGroup.cpp донора ); сам візуал видаляється
+        // на початку наступного CRender::OnFrame, у головному потоці.
+        RImplementation.model_Delete_Deffered(pVisual);
+#else
         ::Render->model_Delete(pVisual);
+#endif
     }
 
     _effect = nullptr;
@@ -186,7 +196,15 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
     M.identity();
     Fvector vel;
     vel.sub(m.pos, m.posB);
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the speed by the child effect's own update
+    // step, as in Anomaly (Monolith ParticleGroup.cpp).
+    // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - швидкість за власним кроком оновлення
+    // дочірнього ефекту, як в Anomaly (Monolith ParticleGroup.cpp).
+    vel.div(C->m_Def->GetFStep());
+#else
     vel.div(fDT_STEP);
+#endif
     if (emitter->m_RT_Flags.is(CParticleEffect::flRT_XFORM)) {
         M.set(emitter->m_XFORM);
         M.transform_dir(vel);
@@ -219,7 +237,13 @@ void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, 
         M.identity();
         Fvector vel;
         vel.sub(m.pos, m.posB);
+#if RENDER == R_R4
+        // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - as in StartRelatedChild (Monolith).
+        // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - як у StartRelatedChild (Monolith).
+        vel.div(C->m_Def->GetFStep());
+#else
         vel.div(fDT_STEP);
+#endif
         if (emitter->m_RT_Flags.is(CParticleEffect::flRT_XFORM)) {
             M.set(emitter->m_XFORM);
             M.transform_dir(vel);
@@ -256,6 +280,24 @@ void CParticleGroup::SItem::Stop(BOOL def_stop) {
         static_cast<CParticleEffect*>(child)->Stop(def_stop);
         
     if (!def_stop) {
+#if RENDER == R_R4
+        // Edited by Ivan Danko, 2026-12-05: FPS plan step 4d ( his choice 2026-12-05: delete at once through the
+        // queue ) - the children go into the deferred delete queue of step 4c at once, so a worker thread may stop the
+        // group too. The donor only marks them here and deletes them later with DelayDeleteChilds; that way can leave
+        // them in memory for ever and can mix old and new children after a new Play, so it is not taken.
+        // Змінено (Ivan Danko, 2026-12-05): крок 4г плану FPS ( його вибір 2026-12-05: видаляти одразу через чергу ) -
+        // дочірні ефекти одразу йдуть у чергу відкладеного видалення кроку 4в, тому групу може зупинити й робочий
+        // потік. Донор тут їх лише позначає, а видаляє пізніше через DelayDeleteChilds; так вони можуть назавжди
+        // лишитися в пам'яті, а після нового Play старі можуть змішатися з новими, тому цей спосіб не взято.
+        for (auto* child : _children_related) {
+            IRenderVisual* pVisual = smart_cast<IRenderVisual*>(child);
+            RImplementation.model_Delete_Deffered(pVisual);
+        }
+        for (auto* child : _children_free) {
+            IRenderVisual* pVisual = smart_cast<IRenderVisual*>(child);
+            RImplementation.model_Delete_Deffered(pVisual);
+        }
+#else
         for (auto* child : _children_related) {
             IRenderVisual* pVisual = smart_cast<IRenderVisual*>(child);
             ::Render->model_Delete(pVisual);
@@ -264,6 +306,7 @@ void CParticleGroup::SItem::Stop(BOOL def_stop) {
             IRenderVisual* pVisual = smart_cast<IRenderVisual*>(child);
             ::Render->model_Delete(pVisual);
         }
+#endif
         _children_related.clear();
         _children_free.clear();
     }
@@ -335,7 +378,15 @@ void CParticleGroup::SItem::OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& 
                         M.translate(m.pos);
                         Fvector vel;
                         vel.sub(m.pos, m.posB);
+#if RENDER == R_R4
+                        // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - as in StartRelatedChild
+                        // (Monolith).
+                        // Перенесення з Monolith (автор themrdemonized) - Ivan Danko, 2026-11-17: крок 2 плану FPS - як у StartRelatedChild
+                        // (Monolith).
+                        vel.div(C->m_Def->GetFStep());
+#else
                         vel.div(fDT_STEP);
+#endif
                         C->UpdateParent(M, vel, FALSE);
                     }
                 }
@@ -372,7 +423,17 @@ void CParticleGroup::SItem::OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& 
                 } else {
                     rem_cnt++;
                     IRenderVisual* pVisual = smart_cast<IRenderVisual*>(child);
+#if RENDER == R_R4
+                    // Edited by Ivan Danko, 2026-12-05: FPS plan step 4d ( his choice 2026-12-05 ) - as in
+                    // SItem::Stop: a finished child goes into the deferred delete queue of step 4c at once ( a
+                    // worker thread may run this ); the donor marks it for a later DelayDeleteChilds.
+                    // Змінено (Ivan Danko, 2026-12-05): крок 4г плану FPS ( його вибір 2026-12-05 ) - як у
+                    // SItem::Stop: завершений дочірній ефект одразу йде в чергу відкладеного видалення кроку 4в
+                    // ( це може виконувати робочий потік ); донор позначає його для пізнішого DelayDeleteChilds.
+                    RImplementation.model_Delete_Deffered(pVisual);
+#else
                     ::Render->model_Delete(pVisual);
+#endif
                     child = nullptr;
                 }
             }
@@ -420,12 +481,26 @@ CParticleGroup::CParticleGroup() {
 }
 
 CParticleGroup::~CParticleGroup() {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     for (auto& item : items)
         item.Clear();
     items.clear();
 }
 
 void CParticleGroup::OnFrame(u32 u_dt) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     if (m_Def && m_RT_Flags.is(flRT_Playing)) {
         float ct = m_CurrentTime;
         float f_dt = static_cast<float>(u_dt) / 1000.0f;
@@ -476,12 +551,26 @@ void CParticleGroup::OnFrame(u32 u_dt) {
 }
 
 void CParticleGroup::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     m_InitialPosition = m.c;
     for (auto& item : items)
         item.UpdateParent(m, velocity, bXFORM);
 }
 
 BOOL CParticleGroup::Compile(CPGDef* def) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     m_Def = def;
     for (auto& item : items)
         item.Clear();
@@ -505,6 +594,13 @@ void CParticleGroup::Play() {
 }
 
 void CParticleGroup::Stop(BOOL bDefferedStop) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     if (bDefferedStop) {
         m_RT_Flags.set(flRT_DefferedStop, TRUE);
     } else {
@@ -515,16 +611,37 @@ void CParticleGroup::Stop(BOOL bDefferedStop) {
 }
 
 void CParticleGroup::OnDeviceCreate() {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     for (auto& item : items)
         item.OnDeviceCreate();
 }
 
 void CParticleGroup::OnDeviceDestroy() {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     for (auto& item : items)
         item.OnDeviceDestroy();
 }
 
 u32 CParticleGroup::ParticlesCount() {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     u32 p_count = 0;
     for (auto& item : items)
         p_count += item.ParticlesCount();
@@ -532,6 +649,13 @@ u32 CParticleGroup::ParticlesCount() {
 }
 
 void CParticleGroup::SetHudMode(BOOL b) {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     for (auto& item : items) {
         if (auto* E = static_cast<CParticleEffect*>(item._effect))
             E->SetHudMode(b);
@@ -539,6 +663,13 @@ void CParticleGroup::SetHudMode(BOOL b) {
 }
 
 BOOL CParticleGroup::GetHudMode() {
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4d - the group
+    // lock ( donor ParticleGroup.cpp ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4г плану FPS - замок
+    // групи ( ParticleGroup.cpp донора ).
+    std::lock_guard<std::recursive_mutex> onframe_guard(onframe_lock);
+#endif
     if (!items.empty()) {
         if (auto* E = static_cast<CParticleEffect*>(items[0]._effect))
             return E->GetHudMode();

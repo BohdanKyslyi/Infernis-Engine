@@ -11,6 +11,12 @@
 #include "ai_space.h"
 #include "object_factory.h"
 #include "script_process.h"
+#include "script_thread.h" // logging part C: the stack of a running script thread
+
+#ifndef XRSE_FACTORY_EXPORTS
+#include "../xrGame/ui/UILuaWorkbench.h"
+#include "../xrGame/ui/LuaWorkbench.h"
+#endif
 
 #ifdef USE_DEBUGGER
 #ifndef USE_LUA_STUDIO
@@ -35,6 +41,12 @@ extern Flags32 psAI_Flags;
 #endif
 
 void jit_command(lua_State*, LPCSTR);
+
+// Logging part C ( 2026-11-10 ): xrCore's record of a C++ exception asks this file for the Lua stack
+// ( cpp_exception_lua_stack, after get_lua_stack ). Set by init(), cleared by the destructor.
+XRCORE_API void SetCppExceptionLuaHook(void (*hook)()); // xrCore\xrDebugNew.cpp
+static CScriptEngine* cpp_exception_engine = nullptr;
+static DWORD cpp_exception_script_thread = 0;
 
 #if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO)
 static void log_callback(LPCSTR message) {
@@ -132,6 +144,13 @@ CScriptEngine::CScriptEngine() {
 }
 
 CScriptEngine::~CScriptEngine() {
+    if (cpp_exception_engine == this) { // logging part C: no Lua stack from a destroyed engine
+        SetCppExceptionLuaHook(nullptr);
+        cpp_exception_engine = nullptr;
+    }
+#ifndef XRSE_FACTORY_EXPORTS
+    ResetLuaWorkbenchRun();
+#endif
     while (!m_script_processes.empty())
         remove_script_process(m_script_processes.begin()->first);
 
@@ -149,33 +168,143 @@ CScriptEngine::~CScriptEngine() {
 }
 
 void CScriptEngine::unload() {
+#ifndef XRSE_FACTORY_EXPORTS
+    ResetLuaWorkbenchRun();
+#endif
     lua_settop(lua(), m_stack_level);
     m_last_no_file_length = 0;
     *m_last_no_file = 0;
 }
 
 int CScriptEngine::lua_panic(lua_State* L) {
+    // Monolith ( script_engine.cpp:179-184 )
+    ai().script_engine().print_stack();
     print_output(L, "PANIC", LUA_ERRRUN);
     return (0);
 }
 
+// Monolith ( script_engine.cpp:186-209, demonized ): the Lua stack as lines, for the first script
+// line in the crash report
+xr_vector<xr_string> get_lua_stack(lua_State* L) {
+    xr_vector<xr_string> res;
+    lua_Debug l_tDebugInfo;
+    for (int i = 0; lua_getstack(L, i, &l_tDebugInfo); ++i) {
+        lua_getinfo(L, "nSlu", &l_tDebugInfo);
+        if (!l_tDebugInfo.name) {
+            res.push_back(make_string("%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what,
+                                      l_tDebugInfo.short_src, l_tDebugInfo.currentline, "")
+                              .c_str());
+        } else {
+            if (!xr_strcmp(l_tDebugInfo.what, "C")) {
+                res.push_back(make_string("%2d : [C  ] %s", i, l_tDebugInfo.name).c_str());
+            } else {
+                res.push_back(make_string("%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what,
+                                          l_tDebugInfo.short_src, l_tDebugInfo.currentline,
+                                          l_tDebugInfo.name)
+                                  .c_str());
+            }
+        }
+    }
+    return res;
+}
+
+// Logging part C: the Lua stack for xrCore's record of a C++ exception. Only on the thread the scripts run
+// on ( the one that ran init() ); a script thread ( run_string in a loaded game ) gives that thread's stack.
+static void cpp_exception_lua_stack() {
+    CScriptEngine* const engine = cpp_exception_engine;
+    if (!engine || GetCurrentThreadId() != cpp_exception_script_thread)
+        return;
+    CScriptThread* const thread = engine->current_thread();
+    lua_State* const L = thread ? thread->lua() : engine->lua();
+    if (!L)
+        return;
+    const auto stack = get_lua_stack(L);
+    if (stack.empty())
+        return;
+    Msg("! Lua stack:");
+    for (auto const& s : stack)
+        Msg("%s", s.c_str());
+}
+
+#ifndef XRSE_FACTORY_EXPORTS
+static void log_live_workbench_error(lua_State* state) {
+    auto& debugger = lua_workbench::Live();
+    if (!debugger.CaptureError(state, 1))
+        return;
+    Msg("! [Lua Workbench] %s", debugger.Message().c_str());
+    unsigned count = 0;
+    for (const auto& frame : debugger.Frames()) {
+        if (count++ == 6)
+            break;
+        Msg("!   %s:%d (%s)", frame.source.c_str(), frame.line, frame.function.c_str());
+        unsigned variables = 0;
+        for (const auto& value : frame.variables) {
+            if (variables++ == 8)
+                break;
+            Msg("!     %s", value.c_str());
+        }
+    }
+}
+#endif
+
 void CScriptEngine::lua_error(lua_State* L) {
+#ifndef XRSE_FACTORY_EXPORTS
+    log_live_workbench_error(L);
+#endif
+    // Monolith ( script_engine.cpp:211-235 ): the stack to the log, the first script line ( file,
+    // line, function ) into the crash report
+    ai().script_engine().print_stack();
     print_output(L, "", LUA_ERRRUN);
     ai().script_engine().on_error(L);
 
+    auto stack = get_lua_stack(L);
+    xr_string lua_error_line = "";
+    for (auto const& s : stack) {
+        if (s.find("[Lua]") != xr_string::npos) {
+            lua_error_line = s;
+            break;
+        }
+    }
+
+    auto error_str = make_string("\n%s\n\nLUA error: %s\n\nCheck log for details",
+                                 lua_error_line.c_str(), lua_tostring(L, -1));
+    LPCSTR error_msg = error_str.c_str();
+
 #if !XRAY_EXCEPTIONS
-    Debug.fatal(DEBUG_INFO, "LUA error: %s", lua_tostring(L, -1));
+    // through "%s": Monolith passes the text as the format, a '%' in it would break the report
+    Debug.fatal(DEBUG_INFO, "%s", error_msg);
 #else
     throw lua_tostring(L, -1);
 #endif
 }
 
 int CScriptEngine::lua_pcall_failed(lua_State* L) {
+#ifndef XRSE_FACTORY_EXPORTS
+    log_live_workbench_error(L);
+#endif
+    // Monolith ( script_engine.cpp:266-291 ): the stack to the log, the first script line ( file,
+    // line, function ) into the crash report
+    ai().script_engine().print_stack();
     print_output(L, "", LUA_ERRRUN);
     ai().script_engine().on_error(L);
 
+    auto stack = get_lua_stack(L);
+    xr_string lua_error_line = "";
+    for (auto const& s : stack) {
+        if (s.find("[Lua]") != xr_string::npos) {
+            lua_error_line = s;
+            break;
+        }
+    }
+
+    auto error_str = make_string("\n%s\n\nLUA error: %s\n\nCheck log for details",
+                                 lua_error_line.c_str(),
+                                 lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+    LPCSTR error_msg = error_str.c_str();
+
 #if !XRAY_EXCEPTIONS
-    Debug.fatal(DEBUG_INFO, "LUA error: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+    // through "%s": Monolith passes the text as the format, a '%' in it would break the report
+    Debug.fatal(DEBUG_INFO, "%s", error_msg);
 #endif
     if (lua_isstring(L, -1))
         lua_pop(L, 1);
@@ -206,9 +335,9 @@ void CScriptEngine::setup_callbacks() {
         luabind::set_error_callback(CScriptEngine::lua_error);
 #endif
 
-#ifndef MASTER_GOLD
+        // Monolith ( script_engine.cpp:320 ): in every build - this handler runs where the error is,
+        // while the stack still holds the script line
         luabind::set_pcall_callback(CScriptEngine::lua_pcall_failed);
-#endif // MASTER_GOLD
     }
 
 #if !XRAY_EXCEPTIONS
@@ -254,6 +383,9 @@ void CScriptEngine::setup_auto_load() {
 extern void export_classes(lua_State* L);
 
 void CScriptEngine::init() {
+#ifndef XRSE_FACTORY_EXPORTS
+    ResetLuaWorkbenchRun();
+#endif
 #ifdef USE_LUA_STUDIO
     bool lua_studio_connected = !!m_lua_studio_world;
     if (lua_studio_connected)
@@ -276,6 +408,10 @@ void CScriptEngine::init() {
 
     luabind::open(lua());
     setup_callbacks();
+    // logging part C: the record of a C++ exception gets the Lua stack of this engine's scripts
+    cpp_exception_engine = this;
+    cpp_exception_script_thread = GetCurrentThreadId();
+    SetCppExceptionLuaHook(&cpp_exception_lua_stack);
     export_classes(lua());
     setup_auto_load();
 

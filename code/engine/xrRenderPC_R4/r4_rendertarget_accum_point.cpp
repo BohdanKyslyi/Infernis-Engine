@@ -18,6 +18,14 @@ void CRenderTarget::accum_point(light* L) {
     float L_R = L->range * .95f;
     Fvector L_clr;
     L_clr.set(L->color.r, L->color.g, L->color.b);
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut, fix 1 ( review ) - a weapon shot light whose shadow
+    // the cut took away keeps the fade its shadowed faces had ( accum_spot multiplies a face's colour by get_LOD,
+    // this pass did not: far flashes became brighter; xrRenderCommon\Light_DB.cpp shot_cut_end )
+    // Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів, виправлення 1 ( перевірка ) - світло пострілу,
+    // якому зріз забрав тінь, зберігає згасання своїх граней з тінню ( accum_spot множить колір грані на get_LOD,
+    // цей прохід - ні: дальні спалахи ставали яскравішими; xrRenderCommon\Light_DB.cpp shot_cut_end )
+    if (L->r4_shot_cut)
+        L_clr.mul(L->r4_shot_lod);
     L_spec = u_diffuse2s(L_clr);
     Device.mView.transform_tiny(L_pos, L->position);
 
@@ -99,6 +107,13 @@ void CRenderTarget::accum_point(light* L) {
         RCache.set_c("Ldynamic_pos", L_pos.x, L_pos.y, L_pos.z, 1 / (L_R * L_R));
         RCache.set_c("Ldynamic_color", L_clr.x, L_clr.y, L_clr.z, L_spec);
         RCache.set_c("m_texgen", m_Texgen);
+
+        // Screen Space Shaders: the light's lane in the local-light SSS target.
+        // Monolith tests its second viewport here; the 3D-scope lens pass is this engine's one.
+        if (!Device.scopeLensPass)
+            RCache.set_c("sss_id", L->sss_id);
+        else
+            RCache.set_c("sss_id", -1);
 
         // Fetch4 : enable
         //		if (RImplementation.o.HW_smap_FETCH4)	{

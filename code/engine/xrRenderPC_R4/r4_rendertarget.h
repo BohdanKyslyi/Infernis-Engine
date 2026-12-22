@@ -3,6 +3,7 @@
 #include "xrRenderCommon/ColorMapManager.h"
 
 class light;
+class light_Package; // Screen Space Shaders: phase_ssfx_sss_ext takes it by reference
 
 //#define DU_SPHERE_NUMVERTEX 92
 //#define DU_SPHERE_NUMFACES	180
@@ -48,9 +49,30 @@ public:
     IBlender* b_ssao;
     IBlender* b_ssao_msaa[8];
 
+    // OGSE screen-space sun shafts
+    IBlender* b_sunshafts;
+
     // compute shader for hdao
     IBlender* b_hdao_cs;
     IBlender* b_hdao_msaa_cs;
+
+    // Screen Space Shaders
+    IBlender* b_ssfx_ssr;
+    IBlender* b_ssfx_volumetric_blur;
+    IBlender* b_ssfx_ao;
+    IBlender* b_ssfx_sss;
+    IBlender* b_ssfx_sss_ext;
+    IBlender* b_ssfx_rain;
+    IBlender* b_ssfx_water_blur;
+    IBlender* b_ssfx_motion_blur;
+    IBlender* b_ssfx_fog_scattering;
+    IBlender* b_ssfx_taa;
+    IBlender* b_ssfx_bloom;
+    IBlender* b_ssfx_bloom_lens;
+    IBlender* b_ssfx_bloom_downsample;
+    IBlender* b_ssfx_bloom_upsample;
+    IBlender* b_blur; // Monolith's blur chain: feeds the SSFX bloom and depth of field
+    IBlender* b_dof;  // depth of field, runs the SSFX depth_of_field.ps
 
 #ifdef DEBUG
     struct dbg_line_t {
@@ -105,8 +127,106 @@ public:
     ref_rt rt_smap_surf;         // 32bit,		color
     ref_rt rt_smap_depth;        // 24(32) bit,	depth
     ref_rt rt_smap_depth_minmax; //	is used for min/max sm
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( "r__smap_pair" ) - the second lamp shadow atlas
+    // ( made at the first smap_pair_swap )
+    // Створено (Ivan Danko, 2026-12-09): план GPU, проєкт S4 ( "r__smap_pair" ) - другий атлас тіней ламп
+    // ( створюється при першому smap_pair_swap )
+    ref_rt rt_smap_depth2;
                                  //	TODO: DX10: CHeck if we need old-style SMAP
                                  //	IDirect3DSurface9*			rt_smap_ZB;		//
+
+    // Screen Space Shaders
+    ref_rt rt_Generic_temp; // scene copy handed to the SSR pass
+    ref_rt rt_ssfx;
+    ref_rt rt_ssfx_temp;
+    ref_rt rt_ssfx_temp2;
+    ref_rt rt_ssfx_temp3;
+    ref_rt rt_ssfx_accum;
+    ref_rt rt_ssfx_ao;
+    ref_rt rt_ssfx_il;
+    ref_rt rt_ssfx_prevPos;
+    ref_rt rt_ssfx_water_waves;
+    ref_rt rt_ssfx_bloom1;
+    ref_rt rt_ssfx_bloom_emissive;
+    ref_rt rt_ssfx_bloom_lens;
+    ref_rt rt_ssfx_bloom_tmp2;
+    ref_rt rt_ssfx_bloom_tmp4;
+    ref_rt rt_ssfx_bloom_tmp8;
+    ref_rt rt_ssfx_bloom_tmp16;
+    ref_rt rt_ssfx_bloom_tmp32;
+    ref_rt rt_ssfx_bloom_tmp64;
+    ref_rt rt_ssfx_bloom_tmp32_2;
+    ref_rt rt_ssfx_bloom_tmp16_2;
+    ref_rt rt_ssfx_bloom_tmp8_2;
+    ref_rt rt_ssfx_bloom_tmp4_2;
+    ref_rt rt_ssfx_motion_vectors; // xy velocity, z HUD mask, w TAA/flora mask
+
+    ref_rt rt_ssfx_ssr;            // SSR accumulator, read back as the previous frame
+    ref_rt rt_ssfx_water;          // water accumulator
+    ref_rt rt_ssfx_sss;            // sun shadow occlusion
+    ref_rt rt_ssfx_sss_ext;        // omni/spot shadow occlusion, slots 0..3
+    ref_rt rt_ssfx_sss_ext2;       // omni/spot shadow occlusion, slots 4..7
+    ref_rt rt_ssfx_sss_tmp;        // SSS scratch
+    ref_rt rt_ssfx_rain;           // rain refraction buffer
+    ref_rt rt_ssfx_volumetric;     // volumetric light, spot/omni
+    ref_rt rt_ssfx_volumetric_tmp; // volumetric blur scratch
+    ref_rt rt_ssfx_taa;            // TAA motion vectors
+    ref_rt rt_ssfx_prev_frame;     // TAA history
+
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 ( "r__vol_depth_cut", r4_rendertarget_phase_ssfx.cpp
+    // ssfx_volumetric_depth_fill ) - the 1/8 depth buffer of the lamps' volumetric light ( only with the SSS
+    // volumetric and without MSAA ); ssfx_vol_cut = the mode the fill of this view chose ( 0 = no depth buffer );
+    // the rest = the test of mode 2 ( a CPU copy of rt_ssfx_volumetric and its counters )
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 ( "r__vol_depth_cut", r4_rendertarget_phase_ssfx.cpp
+    // ssfx_volumetric_depth_fill ) - буфер глибини 1/8 об'ємного світла ламп ( лише з об'ємним світлом SSS і без
+    // MSAA ); ssfx_vol_cut = режим, який вибрало заповнення цього виду ( 0 = без буфера глибини ); решта =
+    // перевірка режиму 2 ( копія rt_ssfx_volumetric для процесора і її лічильники )
+    ref_rt rt_ssfx_volumetric_depth;
+    int ssfx_vol_cut = 0;
+    ID3DTexture2D* ssfx_vol_test_copy = nullptr;
+    u32 ssfx_vol_test_frame = 0, ssfx_vol_test_reads = 0, ssfx_vol_test_values = 0;
+    u32 ssfx_vol_test_bad = 0, ssfx_vol_test_inf = 0;
+    float ssfx_vol_test_max = 0.0f;
+
+    // Written by Ivan Danko, 2026-12-08: the sleep of the SSS lamp passes ( phase_ssfx_sss_ext ) - frames in a row
+    // with all 4 slots of a set empty ( [0] = slots 0-3, [1] = slots 4-7 ), and "rt_ssfx_sss_tmp holds the cleared
+    // 1". A new CRenderTarget ( device reset ) starts from zero, so the passes run until a set is idle again
+    // Створено (Ivan Danko, 2026-12-08): сон проходів ламп SSS ( phase_ssfx_sss_ext ) - кадри поспіль, у яких усі
+    // 4 слоти набору порожні ( [0] = слоти 0-3, [1] = слоти 4-7 ), і "rt_ssfx_sss_tmp містить очищену 1". Новий
+    // CRenderTarget ( скидання пристрою ) починає з нуля, тож проходи працюють, доки набір знову не простоїть ліміт
+    u32 ssfx_sss_ext_idle_frames[2] = { 0, 0 };
+    bool ssfx_sss_ext_tmp_is_one = false;
+
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 ( "r__lamp_shadow_cut",
+    // r4_rendertarget_accum_spot.cpp lamp_shadow_cut_test ) - the test of mode 2: a target of the accumulator's size,
+    // its view, its 3 CPU copies ( mode 1, mode 0, the test map ) and the counters; made only in mode 2
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема S1 ( "r__lamp_shadow_cut",
+    // r4_rendertarget_accum_spot.cpp lamp_shadow_cut_test ) - перевірка режиму 2: буфер розміру накопичувача, його
+    // вигляд, 3 його копії для процесора ( режим 1, режим 0, карта перевірки ) і лічильники; створюються лише в
+    // режимі 2
+    ID3DTexture2D* lsc_test_rt = nullptr;
+    ID3DRenderTargetView* lsc_test_rtv = nullptr;
+    ID3DTexture2D* lsc_test_copy[3] = { nullptr, nullptr, nullptr };
+    u32 lsc_test_frame = 0, lsc_test_lamp = 0, lsc_test_turn = 0, lsc_test_runs = 0;
+    bool lsc_test_done = false;
+    u64 lsc_test_pixels = 0, lsc_test_skipped = 0, lsc_test_diff = 0;
+
+    // Blur chain. phase_blur fills all six every frame; the SSFX bloom and depth of field read
+    // blur_2, and the SSFX fog scattering renders its own blur into blur_4 and blur_2 before that.
+    ref_rt rt_blur_h_2, rt_blur_2;
+    ref_rt rt_blur_h_4, rt_blur_4;
+    ref_rt rt_blur_h_8, rt_blur_8;
+
+    ref_rt rt_dof; // depth of field scratch
+
+    ref_shader s_ssfx_water;
+    ref_shader s_ssfx_water_blur;
+    ref_shader s_ssfx_water_ssr;
+    ref_shader s_ssfx_ao;
+
+    //	Reprojection matrices for the temporal AO/IL accumulators
+    Fmatrix Matrix_previous, Matrix_current;
+    Fvector3 Position_previous;
 
     //	Igor: for async screenshots
     ID3DTexture2D* t_ss_async; // 32bit		(r,g,b,a) is situated in the system memory
@@ -133,6 +253,11 @@ private:
     ref_shader s_hdao_cs;
     ref_shader s_hdao_cs_msaa;
 
+    // OGSE screen-space sun shafts. Created next to rt_Generic_2, under advancedpp.
+    ref_rt rt_sunshafts_0; // ss0
+    ref_rt rt_sunshafts_1; // ss1
+    ref_shader s_sunshafts;
+
     // Accum
     ref_shader s_accum_mask;
     ref_shader s_accum_direct;
@@ -158,6 +283,22 @@ private:
     ref_shader s_accum_spot_msaa[8];
     ref_shader s_accum_reflected_msaa[8];
     ref_shader s_accum_volume_msaa[8];
+
+    // Screen Space Shaders
+    ref_shader s_ssfx_ssr;
+    ref_shader s_ssfx_volumetric_blur;
+    ref_shader s_ssfx_sss;
+    ref_shader s_ssfx_sss_ext;
+    ref_shader s_ssfx_rain;
+    ref_shader s_ssfx_motion_blur;
+    ref_shader s_ssfx_fog_scattering;
+    ref_shader s_ssfx_taa;
+    ref_shader s_ssfx_bloom;
+    ref_shader s_ssfx_bloom_lens;
+    ref_shader s_ssfx_bloom_downsample;
+    ref_shader s_ssfx_bloom_upsample;
+    ref_shader s_blur;
+    ref_shader s_dof;
 
     ref_geom g_accum_point;
     ref_geom g_accum_spot;
@@ -235,6 +376,8 @@ private:
 
     //	Igor: used for volumetric lights
     bool m_bHasActiveVolumetric;
+    // Screen Space Shaders: spot/omni volumetrics go to their own buffer and are cleared separately
+    bool m_bHasActiveVolumetric_spot;
 
 public:
     CRenderTarget();
@@ -252,6 +395,8 @@ public:
     void u_stencil_optimize(eStencilOptimizeMode eSOM = SO_Light);
     void u_compute_texgen_screen(Fmatrix& dest);
     void u_compute_texgen_jitter(Fmatrix& dest);
+    void u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, const ref_rt& _4,
+                 ID3DDepthStencilView* zb);
     void u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, ID3DDepthStencilView* zb);
     void u_setrt(const ref_rt& _1, const ref_rt& _2, ID3DDepthStencilView* zb);
     void u_setrt(u32 W, u32 H, ID3DRenderTargetView* _1, ID3DRenderTargetView* _2,
@@ -269,6 +414,7 @@ public:
     void phase_occq();
     void phase_ssao();
     void phase_hdao();
+    void phase_sunshafts();
     void phase_downsamp();
     void phase_wallmarks();
     void phase_smap_direct(light* L, u32 sub_phase);
@@ -276,10 +422,37 @@ public:
     void phase_smap_spot_clear();
     void phase_smap_spot(light* L);
     void phase_smap_spot_tsh(light* L);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 - rt_smap_depth and rt_smap_depth2 swap their textures
+    // Створено (Ivan Danko, 2026-12-09): план GPU, проєкт S4 - rt_smap_depth і rt_smap_depth2 обмінюються текстурами
+    void smap_pair_swap();
     void phase_accumulator();
     void phase_vol_accumulator();
     void PhaseRainDrops();
     void shadow_direct(light* L, u32 dls_phase);
+
+    // Screen Space Shaders
+    void set_viewport_size(ID3DDeviceContext* dev, float w, float h);
+    void phase_ssfx_ssr();
+    void phase_ssfx_volumetric_blur();
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 ( "r__vol_depth_cut" ) - the fill of the 1/8 depth
+    // buffer before a view's first lamp volumetric, and the test of mode 2 before the blur
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 ( "r__vol_depth_cut" ) - заповнення буфера глибини 1/8
+    // перед першим об'ємним світлом лампи у виді, і перевірка режиму 2 перед розмиттям
+    void ssfx_volumetric_depth_fill();
+    void ssfx_volumetric_depth_test();
+    void phase_ssfx_water_blur();
+    void phase_ssfx_water_waves();
+    void phase_ssfx_sss();
+    void phase_ssfx_sss_ext(light_Package& LP);
+    void phase_ssfx_fog_scattering();
+    void phase_ssfx_motion_blur();
+    void phase_ssfx_taa();
+    void phase_ssfx_ao();
+    void phase_ssfx_il();
+    void phase_ssfx_rain();
+    void phase_ssfx_bloom();
+    void phase_blur();
+    void phase_dof();
 
     //	Generates min/max sm
     void create_minmax_SM();
@@ -306,6 +479,9 @@ public:
     void accum_direct_volumetric(u32 sub_phase, const u32 Offset, const Fmatrix& mShadow);
     void accum_point(light* L);
     void accum_spot(light* L);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 - the test of "r__lamp_shadow_cut 2"
+    // Створено (Ivan Danko, 2026-12-09): план GPU, схема S1 - перевірка "r__lamp_shadow_cut 2"
+    void lamp_shadow_cut_test(light* L);
     void accum_reflected(light* L);
     //	Igor: for volumetric lights
     void accum_volumetric(light* L);

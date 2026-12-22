@@ -13,6 +13,10 @@
 #include "xr_object.h"
 #include "feel_sound.h"
 #include <algorithm>
+#include "shader_bus.h"
+// Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the blocks of IGame_Level::OnFrame timed ( frame_parts.h )
+// Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - блоки IGame_Level::OnFrame з часом ( frame_parts.h )
+#include "frame_parts.h"
 
 ENGINE_API IGame_Level* g_pGameLevel = NULL;
 extern BOOL g_bLoaded;
@@ -129,6 +133,8 @@ BOOL IGame_Level::Load(u32 dwNum) {
     Device.seqRender.Add(this);
     Device.seqFrame.Add(this);
 
+    ShaderBus::dump();
+
     return TRUE;
 }
 
@@ -148,7 +154,7 @@ void IGame_Level::OnRender() {
     // Keep the render targets at screen size until the separate-resolution path is ready.
     const float lens_fov = ScopeLensFov();
     Device.scopeLensActive = false;
-    if (lens_fov >= 5.f && lens_fov <= 90.f) {
+    if (lens_fov >= 2.f && lens_fov <= 90.f) {
         const float main_fov = Device.fFOV;
         const Fmatrix main_project = Device.mProject;
         const Fmatrix main_full = Device.mFullTransform;
@@ -191,10 +197,23 @@ void IGame_Level::OnFrame() {
 
     // Update all objects
     VERIFY(bReady);
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the block "objects call": Objects.Update as a whole, a
+    // reference ( the objects part FP_OBJECTS is in it )
+    // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - блок "objects call": Objects.Update повністю, довідковий
+    // ( частина об'єктів FP_OBJECTS у ньому )
+    const u64 c6_objects_call = frame_c6_begin();
     Objects.Update(false);
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the end of the block "objects call"
+    // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - кінець блоку "objects call"
+    frame_c6_end(FC6_OBJECTS_CALL, c6_objects_call);
     // Copy only coarse collision proxies on the game thread. The sound thread
     // never walks the changing object list or touches collision forms.
     if ((Device.dwFrame % 8) == 0) {
+        // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the block "sound acoustics" ( every 8th frame ) from
+        // here to the end of this scope, the free of the vector below in it; one run
+        // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - блок "sound acoustics" ( кожен 8-й кадр ) звідси до
+        // кінця цієї області видимості, звільнення вектора нижче теж у ньому; один запуск
+        frame_c6_scope c6_acoustics(FC6_ACOUSTICS);
         xr_vector<SAcousticObstacle> obstacles;
         if (psSoundAcoustics) {
             obstacles.reserve(96);
@@ -270,7 +289,14 @@ void IGame_Level::OnFrame() {
         }
         Sound->set_acoustic_obstacles(obstacles.empty() ? nullptr : obstacles.data(), obstacles.size());
     }
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the block "HUD"
+    // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - блок "HUD"
+    const u64 c6_hud = frame_c6_begin();
     g_hud->OnFrame();
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the end of the block "HUD", then the block "ambience"
+    // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - кінець блоку "HUD", потім блок "ambience"
+    frame_c6_end(FC6_HUD, c6_hud);
+    const u64 c6_ambience = frame_c6_begin();
 
     // Ambience
     if (Sounds_Random.size() && (Device.dwTimeGlobal > Sounds_Random_dwNextTime)) {
@@ -284,6 +310,9 @@ void IGame_Level::OnFrame() {
             Sounds_Random[id].set_range(10, 200);
         }
     }
+    // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the end of the block "ambience"
+    // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - кінець блоку "ambience"
+    frame_c6_end(FC6_AMBIENCE, c6_ambience);
 }
 // ==================================================================================================
 

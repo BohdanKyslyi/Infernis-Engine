@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "xrEngine/igame_persistent.h"
 #include "xrEngine/environment.h"
+// Written by Ivan Danko, 2026-12-08: r4_gpu_sub_mark - a GPU sub-part mark in accum_direct_cascade ( a measurement )
+// —творено (Ivan Danko, 2026-12-08): r4_gpu_sub_mark - позначка п≥д-д≥л€нки GPU в accum_direct_cascade ( зам≥р )
+#include "r4_frame_parts.h"
 
 //////////////////////////////////////////////////////////////////////////
 // tables to calculate view-frustum bounds in world space
@@ -35,8 +38,10 @@ void CRenderTarget::accum_direct(u32 sub_phase) {
     // Common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -206,7 +211,9 @@ void CRenderTarget::accum_direct(u32 sub_phase) {
 
         // Make jitter texture
         Fvector2 j0, j1;
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
         // float	scale_Y				= float(Device.dwHeight)/ float(TEX_jitter);
         float offset = (.5f / float(TEX_jitter));
         j0.set(offset, offset);
@@ -341,8 +348,10 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
     // Common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -521,7 +530,9 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 
         // Make jitter texture
         Fvector2 j0, j1;
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
         // float	scale_Y				= float(Device.dwHeight)/ float(TEX_jitter);
         float offset = (.5f / float(TEX_jitter));
         j0.set(offset, offset);
@@ -691,6 +702,12 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 
         //	Igor: draw volumetric here
         // if (ps_r2_ls_flags.test(R2FLAG_SUN_SHAFTS))
+        // Written by Ivan Danko, 2026-12-08: a measurement - the far sun light pass ends here; the mark "sun cascade
+        // 2, light" ( r2_R_sun.cpp ) then holds the volumetric sun shafts below alone
+        // —творено (Ivan Danko, 2026-12-08): зам≥р - тут зак≥нчуЇтьс€ прох≥д далекого св≥тла сонц€; позначка "sun
+        // cascade 2, light" ( r2_R_sun.cpp ) тод≥ м≥стить лише об'Їмн≥ промен≥ сонц€ нижче
+        if (sub_phase == SE_SUN_FAR)
+            r4_gpu_sub_mark("sun far cascade, light before the shafts");
         if (RImplementation.o.advancedpp && (ps_r_sun_shafts > 0) && sub_phase == SE_SUN_FAR)
             accum_direct_volumetric(sub_phase, Offset, m_shadow);
     }
@@ -710,8 +727,10 @@ void CRenderTarget::accum_direct_blend() {
         // Common calc for quad-rendering
         u32 Offset;
         u32 C = color_rgba(255, 255, 255, 255);
-        float _w = float(Device.dwWidth);
-        float _h = float(Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float _w = float(r4_scale_w());
+        float _h = float(r4_scale_h());
         Fvector2 p0, p1;
         p0.set(.5f / _w, .5f / _h);
         p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -787,8 +806,10 @@ void CRenderTarget::accum_direct_f(u32 sub_phase) {
     // Common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -937,7 +958,9 @@ void CRenderTarget::accum_direct_f(u32 sub_phase) {
 
         // Make jitter texture
         Fvector2 j0, j1;
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
         // float	scale_Y				= float(Device.dwHeight)/ float(TEX_jitter);
         float offset = (.5f / float(TEX_jitter));
         j0.set(offset, offset);
@@ -1015,8 +1038,10 @@ void CRenderTarget::accum_direct_lum() {
     // Common calc for quad-rendering
     u32 Offset;
     // u32		C					= color_rgba	(255,255,255,255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -1048,7 +1073,9 @@ void CRenderTarget::accum_direct_lum() {
 
     // Make jitter texture
     Fvector2 j0, j1;
-    float scale_X = float(Device.dwWidth) / float(TEX_jitter);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float scale_X = float(r4_scale_w()) / float(TEX_jitter);
     //		float	scale_Y				= float(Device.dwHeight)/ float(TEX_jitter);
     float offset = (.5f / float(TEX_jitter));
     j0.set(offset, offset);
@@ -1149,6 +1176,14 @@ void CRenderTarget::accum_direct_volumetric(u32 sub_phase, const u32 Offset,
     PIX_EVENT(accum_direct_volumetric);
 
     if (!need_to_render_sunshafts())
+        return;
+
+    // Monolith r4_rendertarget_accum_direct.cpp:1199, unchanged. In screen_space mode the OGSE
+    // phase draws instead of this one, so this pass has to stand down or the two would add up.
+    // With SSS off there is no OGSE phase and no mode, so this pass always draws - the game's own
+    // function has no such test.
+    if (RImplementation.o.ssfx_core &&
+        !(ps_sunshafts_mode == R2SS_VOLUMETRIC || ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS))
         return;
 
     //	Test. draw only for near part

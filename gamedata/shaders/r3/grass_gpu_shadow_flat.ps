@@ -1,0 +1,28 @@
+// Written by Ivan Danko, 2026-12-07: the new grass system ( "r__grass_gpu 1" ) - the shadow pixel shader of the
+// game's own grass ( deffer_detail_w_flat.vs / deffer_detail_s_flat.vs and their GPU copies, Blender_detail_still.cpp ).
+// The sun cascades and the lamps drew this grass with deffer_base_aref_flat.ps, the full G-buffer shader, while a
+// shadow map keeps only depth. This shader keeps only what cuts the blade's shape, as deffer_base_aref_flat.ps does it
+// without MSAA ( both its branches, Screen Space Shaders on :44-47 and off :155-158 ): the alpha test of the base
+// texture ( tbase = s_base.Sample(smp_base, tc), sload.h ). The same shadow, without the G-buffer work. The engine
+// takes it only for the shadow twins of the grass ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps; not made with
+// MSAA on ); colour writes are off there.
+// Створено (Ivan Danko, 2026-12-07): нова система трави ( "r__grass_gpu 1" ) - тіньовий піксельний шейдер власної
+// трави гри ( deffer_detail_w_flat.vs / deffer_detail_s_flat.vs і їхні GPU-копії, Blender_detail_still.cpp ). Каскади
+// сонця й лампи малювали цю траву шейдером deffer_base_aref_flat.ps - повним шейдером G-буфера, а карта тіней зберігає
+// лише глибину. Цей шейдер лишає тільки те, що вирізає форму травинки, як deffer_base_aref_flat.ps без MSAA ( обидві
+// його гілки, Screen Space Shaders увімк. :44-47 і вимк. :155-158 ): альфа-тест базової текстури ( tbase =
+// s_base.Sample(smp_base, tc), sload.h ). Та сама тінь без роботи G-буфера. Рушій бере його лише для тіньових
+// двійників трави ( xrRenderPC_R4\r4_grass_gpu.cpp, grass_gpu_twin_ps; з MSAA їх не роблять ); запис кольору там
+// вимкнено.
+#include "common.h"
+
+float4 main(p_flat I) : SV_Target
+{
+	// deffer_base_aref_flat.ps:44-47 / :155-158: the alpha test / альфа-тест
+	float4 base = s_base.Sample(smp_base, I.tcdh.xy);
+	clip(base.w - def_aref);
+
+	// no colour is written ( colour writes are off ); alpha 1 = full coverage
+	// колір не пишеться ( запис кольору вимкнено ); альфа 1 = повне покриття
+	return float4(0, 0, 0, 1);
+}

@@ -14,6 +14,7 @@
 
 #include "CameraRecoil.h"
 
+class CActor;
 class CEntity;
 class ENGINE_API CMotionDef;
 class CSE_ALifeItemWeapon;
@@ -23,6 +24,7 @@ class CParticlesObject;
 class CUIWindow;
 class CBinocularsVision;
 class CNightVisionEffector;
+struct HudInertionParams;
 
 class CWeapon : public CHudItemObject, public CShootingObject {
 private:
@@ -70,6 +72,7 @@ public:
     virtual void reinit();
     virtual void reload(LPCSTR section);
     virtual void create_physic_shell();
+    void OnChangeVisual() override;
     virtual void activate_physic_shell();
     virtual void setup_physic_shell();
 
@@ -107,6 +110,14 @@ public:
         eMagEmpty,
         eSwitch,
         eInspect,
+        eTacticalTorch,
+        eBayonetStrike,
+        eLaserSwitch,
+        eFireModeSwitch,
+        eUnloadMagazine,
+        eSilencerAction,
+        eDetectorTransition,
+        eControllerAttack,
     };
     enum EWeaponSubStates {
         eSubstateReloadBegin = 0,
@@ -120,8 +131,9 @@ public:
     // Does weapon need's update?
     BOOL IsUpdating();
 
-    BOOL IsMisfire() const;
-    BOOL CheckForMisfire();
+    bool CanOwnerFire();
+    virtual BOOL IsMisfire() const;
+    BOOL CheckForMisfire(bool forced = false);
 
     BOOL AutoSpawnAmmo() const { return m_bAutoSpawnAmmo; };
     bool IsTriStateReload() const { return m_bTriStateReload; }
@@ -139,17 +151,35 @@ protected:
 public:
     bool IsGrenadeLauncherAttached() const;
     bool IsScopeAttached() const;
+    bool TraceHudLaserImpact(Fvector& position, bool& green);
+    float HudLaserDotRadius(float distance) const;
+    bool HasActiveHudLaser();
+    shared_str EquipmentToggleMotion(bool night_vision, bool switch_on);
+    void StopEquipmentToggleMotion(const shared_str& motion);
     virtual bool Is3DScopeEnabled() const;
     float ScopeLensFov() const;
+    float ScopeLensBlend() const;
     bool ScopeLensShouldRender() const;
     u8 ScopeLensMode() const;
     void ScopeLensGlass(float* params) const;
+    void ScopeLensElectronics(float* params) const;
+    float ScopeLensAberration() const;
     bool HasScopeDetector() const;
     shared_str ScopeSettingSection(LPCSTR key) const;
     shared_str AlternativeAimSettingSection(LPCSTR key) const;
     bool IsAlternativeAimAllowed() const;
+    bool CanAimInGrenadeMode() const;
     bool IsAlternativeAimActive() const { return m_bAlternativeAimActive; }
-    float AlternativeHudFovFactor() const;
+    float AimMouseSensitivity() const;
+    bool AimDofProfile(Fvector& profile, float& speed);
+    float HudFovFactor(float hip_factor) const;
+    HudInertionParams GetHudInertionParams(const attachable_hud_item& hud) const;
+    shared_str AttachedScopeWrapper() const;
+    shared_str ScopeHudPoseSection() const;
+    shared_str HudPoseSettingSection(LPCSTR key, bool alternative = false) const;
+    void ApplyHudPoseSettings(LPCSTR pos_key, LPCSTR rot_key, bool wide, bool alternative,
+                              Fvector& pos, Fvector& rot) const;
+    bool UsesGrenadeHudPose() const { return UpgradeGrenadeMode(); }
     bool IsSilencerAttached() const;
 
     virtual bool GrenadeLauncherAttachable();
@@ -160,12 +190,12 @@ public:
     ALife::EWeaponAddonStatus get_ScopeStatus() const { return m_eScopeStatus; }
     ALife::EWeaponAddonStatus get_SilencerStatus() const { return m_eSilencerStatus; }
 
-    virtual bool UseScopeTexture() { return !Is3DScopeEnabled(); };
+    virtual bool UseScopeTexture();
 
     //обновление видимости дл€ косточек аддонов
     void UpdateAddonsVisibility();
     void UpdateHUDAddonsVisibility();
-    void ApplyConfiguredBoneVisibility(IKinematics* model) const;
+    void ApplyConfiguredBoneVisibility(IKinematics* model);
     //инициализаци€ свойств присоединенных аддонов
     virtual void InitAddons();
 
@@ -195,7 +225,122 @@ protected:
     ALife::EWeaponAddonStatus m_eScopeStatus;
     ALife::EWeaponAddonStatus m_eSilencerStatus;
     ALife::EWeaponAddonStatus m_eGrenadeLauncherStatus;
+    struct UpgradeBoneMask {
+        IKinematics* model = nullptr;
+        xr_vector<u16> hidden;
+        void Restore(IKinematics* current);
+        void Hide(IKinematics* current, LPCSTR section, LPCSTR key);
+    };
+    UpgradeBoneMask m_hud_upgrade_bones;
+    UpgradeBoneMask m_world_upgrade_bones;
     xr_vector<shared_str> m_bone_upgrade_sections;
+    xr_vector<shared_str> m_upgrade_bone_defaults;
+    void LoadUpgradeBoneDefaults(LPCSTR section);
+    xr_vector<shared_str> m_icon_upgrade_sections;
+    float m_actor_camera_speed_factor = 1.f;
+    xr_vector<shared_str> m_hud_upgrade_sections;
+    xr_vector<shared_str> m_scope_upgrade_sections;
+    shared_str m_base_upgrade_hud;
+    shared_str m_pending_upgrade_hud;
+    shared_str m_upgrade_world_visual;
+    LPCSTR visual_name(CSE_Abstract* server_entity) override;
+    bool SetUpgradeWorldVisual(LPCSTR visual);
+    bool ApplyUpgradeWorldVisual();
+
+    struct TacticalTorch {
+        shared_str section;
+        shared_str bone;
+        shared_str direction_bone;
+        Fvector hud_offset{};
+        Fvector world_offset{};
+        Fvector omni_hud_offset{};
+        Fvector omni_world_offset{};
+        Fvector breaking{};
+        ref_light spot;
+        ref_light omni;
+        ref_glow glow;
+        bool enabled = false;
+        bool active = false;
+        bool damaged = false;
+        bool switch_pending = false;
+        bool has_switch_sound[2]{};
+        u32 action_started = 0;
+        u32 switch_delay = 0;
+        u32 action_duration = 0;
+        u32 damage_checked_at = 0;
+    } m_tactical_torch;
+    void LoadTacticalTorch(LPCSTR section);
+    void CreateTacticalTorchLights();
+    void StartTacticalTorchAction();
+    void UpdateTacticalTorch();
+    void SetTacticalTorchEffects(bool active);
+
+    struct LaserDot {
+        shared_str effect;
+        float distance;
+    };
+    struct LaserDistanceScale {
+        float threshold;
+        float multiplier;
+    };
+    struct WeaponLaser {
+        shared_str section;
+        shared_str bone;
+        xr_vector<LaserDot> dots;
+        xr_vector<LaserDistanceScale> distance_scales;
+        Fvector hud_offset{};
+        Fvector world_offset{};
+        Fvector breaking{};
+        bool draw_hud_impact = false;
+        bool green = false;
+        CParticlesObject* dot = nullptr;
+        shared_str current_effect;
+        bool checked_effects = false;
+        bool enabled = false;
+        bool beam_visible = false;
+        bool damaged = false;
+        bool switch_pending = false;
+        bool has_switch_sound[2]{};
+        u32 action_started = 0;
+        u32 switch_delay = 0;
+        u32 action_duration = 0;
+        u32 damage_checked_at = 0;
+        float problems_level = 0.f;
+    } m_weapon_laser;
+    void LoadWeaponLaser(LPCSTR section);
+    bool IsLaserInterfered() const;
+    struct CollimatorSight {
+        Fvector breaking;
+        float problems_level = 0.f;
+        u32 damage_checked_at = 0;
+        bool configured = false;
+        bool hide_in_alternate_aim = true;
+        bool flickers_off = false;
+        bool visible = true;
+    } m_collimator_sight;
+    void UpdateCollimatorSight();
+    void StartWeaponLaserAction();
+    void UpdateWeaponLaser();
+    void SetLaserBeamVisible(bool visible);
+    void StopLaserDot();
+    void StopWeaponLaserEffects();
+    bool AllowsWeaponLaserEffects() const;
+
+    shared_str m_bayonet_section;
+    bool m_bayonet_has_sound = false;
+    bool m_bayonet_hit_pending = false;
+    u32 m_bayonet_start_time = 0;
+    u32 m_bayonet_hit_time = 0;
+    u32 m_bayonet_duration = 0;
+
+    void LoadBayonet(LPCSTR section);
+    LPCSTR BayonetSettingSection(LPCSTR key) const;
+    void StartBayonetStrike();
+    void UpdateBayonetStrike();
+    void PerformBayonetHit();
+    bool HasWeaponActionMotion(const shared_str& motion);
+    void RefreshUpgradeHud();
+    void ApplyPendingUpgradeHud();
 
     //названи€ секций подключаемых аддонов
     shared_str m_sScopeName;
@@ -236,6 +381,36 @@ protected:
     bool m_bAlternativeAimOwnsZoom;
     float m_fAlternativeAimFactor;
     float m_fZoomFactorBeforeAlternativeAim;
+    float m_zoom_mouse_sensitivity_delta = 0.f;
+
+    bool m_gunslinger_zoom = false;
+    bool UsesGunslingerZoom() const;
+    virtual bool UsesScopeZoom() const;
+    void ChangeZoomStep(bool increase);
+    bool IsScopeCollimator() const;
+    bool UsesGunslingerScopeLens() const;
+    bool GunslingerScopeLensRange(float& minimum, float& maximum) const;
+    shared_str ScopeLensUpgradeSection(LPCSTR key) const;
+    shared_str m_gunslinger_lens_scope;
+    float m_gunslinger_lens_position = 0.f;
+    float m_gunslinger_lens_target = 0.f;
+    float m_gunslinger_lens_speed = 0.f;
+    void UpdateScopeLensZoom();
+    void PlayScopeZoomSound(u32 sound);
+    bool m_scope_zoom_sound[3]{};
+    u32 m_scope_gyro_time = 0;
+    bool m_scope_gyro_started = false;
+    struct ScopeBrightness {
+        float minimum = 1.f / 3.f;
+        float maximum = 1.f / 3.f;
+        float noise = 1.f;
+        int steps = 0;
+        int step = 0;
+        bool configured = false;
+    } m_scope_brightness;
+    bool m_scope_brightness_sound[2]{};
+    void LoadScopeBrightness(bool new_scope);
+    void ChangeScopeBrightness(bool increase);
 
     float m_fRTZoomFactor; // run-time zoom factor
     CUIWindow* m_UIScope;
@@ -246,17 +421,24 @@ public:
     virtual void ZoomDec();
     virtual void OnZoomIn();
     virtual void OnZoomOut();
+
+protected:
+    virtual bool DeferAimExit() { return false; }
+
+public:
     IC bool IsZoomed() const { return m_zoom_params.m_bIsZoomModeNow; };
     CUIWindow* ZoomTexture();
 
-    bool ZoomHideCrosshair() { return m_zoom_params.m_bHideCrosshairInZoom || ZoomTexture(); }
+    bool ZoomHideCrosshair();
 
     IC float GetZoomFactor() const { return m_zoom_params.m_fCurrentZoomFactor; }
     IC void SetZoomFactor(float f) { m_zoom_params.m_fCurrentZoomFactor = f; }
 
     virtual float CurrentZoomFactor();
+    float ZoomCameraFov(float base_fov) const;
     //показывает, что оружие находитс€ в соосто€нии поворота дл€ приближенного прицеливани€
     bool IsRotatingToZoom() const { return (m_zoom_params.m_fZoomRotationFactor < 1.f); }
+    float GetZoomRotationFactor() const { return m_zoom_params.m_fZoomRotationFactor; }
 
     virtual u8 GetCurrentHudOffsetIdx();
 
@@ -281,6 +463,8 @@ protected:
     bool m_can_be_strapped;
 
     Fmatrix m_Offset;
+    bool m_use_world_anims = false;
+    shared_str m_world_animation;
     // 0-используетс€ без участи€ рук, 1-одна рука, 2-две руки
     EHandDependence eHandDependence;
     bool m_bIsSingleHanded;
@@ -293,7 +477,52 @@ public:
 private:
     firedeps m_current_firedeps;
 
+    void UpdateGunslingerHudMovement(Fmatrix& trans, const CActor& actor);
+    bool m_gunslinger_hud_movement = false;
+    Fvector m_hud_movement_pos{};
+    Fvector m_hud_movement_rot{};
+    int m_hud_movement_stance = -1;
+    u32 m_hud_movement_frame = u32(-1);
+    LPCSTR m_hud_stance_transition = nullptr;
+    float m_hud_stance_time = 0.f;
+    Fvector m_hud_lookout_pos{};
+    Fvector m_hud_lookout_rot{};
+    u32 m_hud_lookout = 0;
+    LPCSTR m_hud_lookout_transition = nullptr;
+    float m_hud_lookout_time = 0.f;
+
+    float m_detector_dispersion_factor = 1.f;
+    bool m_advanced_ammo_bones = false;
+    struct LegacyAmmoBones {
+        shared_str visible, hidden, variant;
+        int first = 0;
+        int last = 0;
+        int divisor = 1;
+        bool round_up = false;
+        bool extra_when_jammed = false;
+    } m_legacy_ammo_bones;
+    void UpdateLegacyAmmoBones();
+    shared_str m_last_shot_ammo_section;
+
 protected:
+    void UpdateHudAmmoBones(const CCartridge* fired = nullptr);
+    void LoadHudFeatureFlags();
+    void UpdateWorldAnimation(u32 state, bool shot = false);
+    void UpdateWorldFireModeBones();
+    virtual void OnUpgradeHudChanged() {}
+    virtual shared_str WeaponActionMotion(LPCSTR base) const;
+    virtual bool UpgradeGrenadeMode() const { return false; }
+    virtual size_t GetHudMagazineSize() const { return m_magazine.size(); }
+
+public:
+    bool IsHudActionLocked() const;
+    bool TryBayonetStrike();
+
+protected:
+    virtual int FireModeForHudBones() const { return 1; }
+    virtual bool UpgradeHudAllowed(const shared_str&) const { return true; }
+    virtual void AdjustHudAmmoState(u8&, int&, const shared_str&) const {}
+    void on_b_hud_detach() override;
     virtual void UpdateFireDependencies_internal();
     virtual void UpdatePosition(const Fmatrix& transform); //.
     virtual void UpdateXForm();
@@ -304,6 +533,7 @@ protected:
         UpdateFireDependencies_internal();
     };
 
+    bool TryGetGunslingerShotParams(CEntity& shooter, Fvector& position, Fvector& direction);
     virtual void LoadFireParams(LPCSTR section);
 
 public:
@@ -339,9 +569,13 @@ protected:
     virtual bool MovingAnimAllowedNow();
     virtual void OnStateSwitch(u32 S);
     virtual void OnAnimationEnd(u32 state);
+    virtual shared_str InspectMotion() const;
+    virtual bool RollForMisfire();
+    bool HasElectronicsMisfire() const;
 
     //трассирование полета пули
     virtual void FireTrace(const Fvector& P, const Fvector& D);
+    void FireTraceFrom(CObject& shooter, const Fvector& P, const Fvector& D);
     virtual float GetWeaponDeterioration();
 
     virtual void FireStart() { CShootingObject::FireStart(); }
@@ -382,6 +616,8 @@ protected:
     // modified by Peacemaker [17.10.08]
     //	float					misfireProbability;
     //	float					misfireConditionK;
+    bool m_actor_can_shoot = true;
+    float m_electronics_misfire_level = 10.f;
     float misfireStartCondition;   //изношенность, при которой по€вл€етс€ шанс осечки
     float misfireEndCondition;     //изношеность при которой шанс осечки становитс€ константным
     float misfireStartProbability; //шанс осечки при изношености больше чем misfireStartCondition
@@ -446,6 +682,9 @@ public:
     virtual float Get_PDM_Accel_F() const { return m_pdm.m_fPDM_disp_accel_factor; };
     virtual float Get_PDM_Crouch() const { return m_pdm.m_fPDM_disp_crouch; };
     virtual float Get_PDM_Crouch_NA() const { return m_pdm.m_fPDM_disp_crouch_no_acc; };
+    Irect GetInvGridRect() const override;
+    float GetControlInertionFactor() const override;
+    const xr_vector<shared_str>& UpgradeIconSections() const { return m_icon_upgrade_sections; }
     virtual float GetCrosshairInertion() const { return m_crosshair_inertion; };
     float GetFirstBulletDisp() const { return m_first_bullet_controller.get_fire_dispertion(); };
 
@@ -483,12 +722,23 @@ public:
     u8 m_ammoType;
     //-	shared_str				m_ammoName; <== deleted
     bool m_bHasTracers;
+    // Ported by Ivan Danko, 2026-11-17, from Monolith (author momopate): FPS plan step 2 - the weapon setting silenced_tracers of Anomaly
+    // (Monolith Weapon.h, momopate): whether its tracers stay with a silencer when
+    // allow_silencer_hide_tracer is 1.
+    // ѕеренесенн€ з Monolith (автор momopate) - Ivan Danko, 2026-11-17: крок 2 плану FPS - налаштуванн€ зброњ silenced_tracers з
+    // Anomaly (Monolith Weapon.h, momopate): чи лишаютьс€ њњ трасери з глушником, коли
+    // allow_silencer_hide_tracer дор≥внюЇ 1.
+    bool m_bSilencedTracers;
     u8 m_u8TracerColorID;
     u8 m_set_next_ammoType_on_reload;
     // Multitype ammo support
     xr_vector<CCartridge> m_magazine;
     CCartridge m_DefaultCartridge;
     float m_fCurrentCartirdgeDisp;
+
+    // Ported by Ivan Danko, 2026-11-17, from Monolith (author momopate): FPS plan step 2 (Monolith Weapon.h, momopate; Level_Bullet_Manager.cpp).
+    // ѕеренесенн€ з Monolith (автор momopate) - Ivan Danko, 2026-11-17: крок 2 плану FPS (Monolith Weapon.h, momopate; Level_Bullet_Manager.cpp).
+    virtual bool GetSilencedTracers() { return m_bSilencedTracers; }
 
     bool unlimited_ammo();
     IC bool can_be_strapped() const { return m_can_be_strapped; };

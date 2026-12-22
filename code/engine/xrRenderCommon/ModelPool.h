@@ -43,6 +43,16 @@ private:
     BOOL bLogging;
     BOOL bForceDiscard;
     BOOL bAllowChildrenDuplicate;
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - the deferred
+    // delete queue of particle visuals ( donor ModelPool.h ). Any thread may fill it; the main thread empties it at
+    // the top of CRender::OnFrame ( the donor: at the start of the frame, device.cpp ModelDefferClear ).
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS - черга
+    // відкладеного видалення візуалів частинок ( ModelPool.h донора ). Заповнювати її може будь-який потік; спорожнює
+    // її головний потік на початку CRender::OnFrame ( у донора - на початку кадру, device.cpp ModelDefferClear ).
+    xr_vector<dxRender_Visual*> ModelsToDeleteDeffer;
+    std::recursive_mutex deffered_del_lock;
+#endif
 
     void Destroy();
 
@@ -64,6 +74,14 @@ public:
     void Discard(dxRender_Visual*& V, BOOL b_complete);
     void DeleteInternal(dxRender_Visual*& V, BOOL bDiscard = FALSE);
     void DeleteQueue();
+#if RENDER == R_R4
+    // Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4c - put a visual into
+    // the deferred delete queue ( any thread ) / delete the whole queue ( main thread ); donor ModelPool.h.
+    // Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4в плану FPS - покласти візуал
+    // у чергу відкладеного видалення ( будь-який потік ) / видалити всю чергу ( головний потік ); ModelPool.h донора.
+    void DeleteDeffered(dxRender_Visual*& V);
+    void DeleteQueuedDeffer();
+#endif
 
     void Logging(BOOL bEnable) { bLogging = bEnable; }
 

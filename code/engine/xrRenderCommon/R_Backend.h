@@ -208,6 +208,35 @@ public:
     } stat;
 
 public:
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( "r__smap_pair", CRenderTarget::smap_pair_swap ) -
+    // the stages that hold this texture forget it, so the next shader binds it again ( its surface was swapped:
+    // CTexture::surface_swap )
+    // Створено (Ivan Danko, 2026-12-09): план GPU, проєкт S4 ( "r__smap_pair", CRenderTarget::smap_pair_swap ) -
+    // стадії, що тримають цю текстуру, забувають її, тож наступний шейдер прив'язує її знову ( її поверхню обміняно:
+    // CTexture::surface_swap )
+    void texture_forget(CTexture* t) {
+        T = nullptr;
+        for (u32 i = 0; i < mtMaxPixelShaderTextures; ++i)
+            if (textures_ps[i] == t)
+                textures_ps[i] = nullptr;
+        for (u32 i = 0; i < mtMaxVertexShaderTextures; ++i)
+            if (textures_vs[i] == t)
+                textures_vs[i] = nullptr;
+        for (u32 i = 0; i < mtMaxGeometryShaderTextures; ++i)
+            if (textures_gs[i] == t)
+                textures_gs[i] = nullptr;
+        for (u32 i = 0; i < mtMaxHullShaderTextures; ++i)
+            if (textures_hs[i] == t)
+                textures_hs[i] = nullptr;
+        for (u32 i = 0; i < mtMaxDomainShaderTextures; ++i)
+            if (textures_ds[i] == t)
+                textures_ds[i] = nullptr;
+        for (u32 i = 0; i < mtMaxComputeShaderTextures; ++i)
+            if (textures_cs[i] == t)
+                textures_cs[i] = nullptr;
+    }
+#endif
     IC CTexture* get_ActiveTexture(u32 stage) {
         if (stage < CTexture::rstVertex)
             return textures_ps[stage];
@@ -248,6 +277,9 @@ public:
     IC void set_xform_world(const Fmatrix& M);
     IC void set_xform_view(const Fmatrix& M);
     IC void set_xform_project(const Fmatrix& M);
+    IC void set_xform_world_prev(const Fmatrix& M);
+    IC void set_xform_view_prev(const Fmatrix& M);
+    IC void set_xform_project_prev(const Fmatrix& M);
     IC const Fmatrix& get_xform_world();
     IC const Fmatrix& get_xform_view();
     IC const Fmatrix& get_xform_project();
@@ -465,6 +497,15 @@ public:
 
 #ifdef USE_DX11
     ICF void Compute(UINT ThreadGroupCountX, UINT ThreadGroupCountY, UINT ThreadGroupCountZ);
+#endif
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ) -
+    // an indexed instanced draw whose arguments the GPU wrote ( DrawIndexedInstancedIndirect ), with the state Render
+    // applies
+    // Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU" ( xrRenderPC_R4\r4_grass_gpu.cpp ) -
+    // індексоване малювання екземплярів, аргументи якого записав GPU ( DrawIndexedInstancedIndirect ), зі станом, який
+    // застосовує Render
+    ICF void RenderIndirect(ID3D11Buffer* args, u32 offset);
 #endif
 
     // Device create / destroy / frame signaling

@@ -8,7 +8,10 @@ u32 ps_Preset = 2;
 xr_token qpreset_token[] = { { "Minimum", 0 }, { "Low", 1 },     { "Default", 2 },
                              { "High", 3 },    { "Extreme", 4 }, { 0, 0 } };
 
-u32 ps_r_ssao_mode = 2;
+// NOT STOCK: starts switched off ( stock value 2, hdao ). The standard settings of this build
+// keep the stock ambient occlusion off, because the Screen Space Shaders set brings its own. A
+// profile whose user.ltx already holds r2_ssao_mode is not affected.
+u32 ps_r_ssao_mode = 0;
 xr_token qssao_mode_token[] = {
     { "disabled", 0 }, { "default", 1 }, { "hdao", 2 }, { "hbao", 3 }, { 0, 0 }
 };
@@ -18,7 +21,23 @@ xr_token qsun_shafts_token[] = {
     { "st_opt_off", 0 }, { "st_opt_low", 1 }, { "st_opt_medium", 2 }, { "st_opt_high", 3 }, { 0, 0 }
 };
 
-u32 ps_r_ssao = 3;
+// Monolith xrRender_console.cpp:36-43, table and default both. screen_space is the donor's own
+// default and the OGSE phase that draws it is installed now
+// ( r4_rendertarget_phase_sunshafts.cpp ), so there is nothing left to hold it back.
+//   r2_sunshafts_mode off           - no sun shafts at all
+//   r2_sunshafts_mode volumetric    - the shafts this engine drew before, accum_direct_volumetric
+//   r2_sunshafts_mode screen_space  - the OGSE screen-space ones ( default, as in Monolith )
+//   r2_sunshafts_mode combined      - both
+u32 ps_sunshafts_mode = R2SS_SCREEN_SPACE;
+xr_token sunshafts_mode_token[] = {
+    { "off", 0 }, { "volumetric", 1 }, { "screen_space", 2 }, { "combined", 3 }, { 0, 0 }
+};
+
+float ps_r2_ss_sunshafts_length = 1.f;
+float ps_r2_ss_sunshafts_radius = 1.f;
+
+// NOT STOCK: starts switched off ( stock value 3, high ), for the same reason as ps_r_ssao_mode.
+u32 ps_r_ssao = 0;
 xr_token qssao_token[] = { { "st_opt_off", 0 },
                            { "st_opt_low", 1 },
                            { "st_opt_medium", 2 },
@@ -71,7 +90,79 @@ int ps_r__LightSleepFrames = 10;
 float ps_r__Detail_l_ambient = 0.9f;
 float ps_r__Detail_l_aniso = 0.25f;
 float ps_r__Detail_density = 0.3f;
+// Screen Space Shaders. Grass height, Monolith xrRender_console.cpp:500 ( ps_current_detail_height ).
+// Call of Pripyat has no such variable at all. The donor keeps two of them and only
+// ps_current_detail_height is ever read by the decompressor, so that is the one ported here.
+float ps_r__Detail_height = 1.0f;
+// Screen Space Shaders. Grass draw distance in metres, read in DetailManager.cpp::UpdateVisibleM.
+// The grass cache is sized at compile time ( dm_size in DetailManager.h, 152 m ), so this only
+// shortens the radius the cache already holds and is clamped to dm_fade there. Starts at the full
+// radius, because stock Call of Pripyat's 48 m is what made grass look like it ended in front of
+// the actor.
+float ps_r__Detail_radius = 152.0f;
 float ps_r__Detail_rainbow_hemi = 0.75f;
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8c "far grass thinning" ( our own culling design; the idea of
+// Pixar's "Stochastic Simplification of Aggregate Detail", 2007: far elements are dropped at random and the kept
+// ones are adjusted to keep the overall look ). Read in DetailManager.cpp::UpdateVisibleM.
+// r__detail_far_start: the distance in metres where the thinning starts. r__detail_far_density: the share of the
+// blades kept at the edge of the grass radius ( 1 = no thinning, the grass as before ). r__detail_far_comp: how
+// much the kept far blades grow in width to cover the gaps ( 0 = not at all, 1 = the whole covered area kept );
+// their height stays.
+// Ñòâîğåíî (Ivan Danko, 2026-12-06): êğîê 8â ïëàíó FPS "ïğîğ³äæóâàííÿ äàëåêî¿ òğàâè" ( íàøà âëàñíà ñèñòåìà
+// â³äñ³êàííÿ; ³äåÿ ñòàòò³ Pixar "Stochastic Simplification of Aggregate Detail", 2007: äàëåê³ åëåìåíòè çíèêàşòü
+// âèïàäêîâî, à ò³, ùî ëèøèëèñÿ, ï³äëàøòîâóşòüñÿ, ùîá çàãàëüíèé âèãëÿä íå çì³íèâñÿ ). ×èòàºòüñÿ â
+// DetailManager.cpp::UpdateVisibleM. r__detail_far_start: â³äñòàíü ó ìåòğàõ, äå ïî÷èíàºòüñÿ ïğîğ³äæóâàííÿ.
+// r__detail_far_density: ÷àñòêà òğàâèíîê, ùî ëèøàºòüñÿ íà êğàş ğàä³óñà òğàâè ( 1 = áåç ïğîğ³äæóâàííÿ, òğàâà ÿê
+// ğàí³øå ). r__detail_far_comp: íàñê³ëüêè äàëåê³ òğàâèíêè, ùî ëèøèëèñÿ, øèğøàşòü, ùîá çàêğèòè ïğîì³æêè ( 0 = í³ÿê,
+// 1 = óñÿ ïëîùà ïîêğèòòÿ çáåğ³ãàºòüñÿ ); ¿õíÿ âèñîòà íå çì³íşºòüñÿ.
+float ps_r__detail_far_start = 40.0f;
+float ps_r__detail_far_density = 0.3f;
+float ps_r__detail_far_comp = 1.0f;
+// Written by Ivan Danko, 2026-12-06: FPS plan step 8b "grass in the shadow passes" ( our own culling design ). Read in
+// DetailManager.cpp::UpdateVisibleM. 1 = a shadow pass ( a sun cascade, a lamp ) takes only the grass lists that can
+// reach its shadow; 0 = every list of the main view, as before.
+// Ñòâîğåíî (Ivan Danko, 2026-12-06): êğîê 8á ïëàíó FPS "òğàâà â ïğîõîäàõ ò³íåé" ( íàøà âëàñíà ñèñòåìà â³äñ³êàííÿ ).
+// ×èòàºòüñÿ â DetailManager.cpp::UpdateVisibleM. 1 = ïğîõ³ä ò³í³ ( êàñêàä ñîíöÿ, ëàìïà ) áåğå ëèøå ñïèñêè òğàâè, ùî
+// ìîæóòü ïîòğàïèòè â éîãî ò³íü; 0 = óñ³ ñïèñêè îñíîâíîãî âèäó, ÿê ğàí³øå.
+int ps_r__detail_shadow_cull = 1;
+// Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" ( our own design;
+// xrRenderPC_R4\r4_grass_gpu.cpp ). r__grass_gpu: 1 = the blades of the grass cache live in GPU memory, compute
+// shaders cut them for every pass ( the main view, the 3D scope lens, the sun cascades, the lamps ) with the formulas
+// of the old code, and the grass is drawn with indirect draws; 0 = the old way. It is read at the level load: 0 there
+// keeps the old way until the next level load; after a load with 1 both values work at once. r__grass_gpu_hiz: 1 = the
+// main view also drops the slots hidden by the depth of this very frame ( a Hi-Z pyramid ); 0 = only the views and the
+// grass radius.
+// Ñòâîğåíî (Ivan Danko, 2026-12-07): íîâà ñèñòåìà òğàâè "òğàâà íà GPU" ( íàøà âëàñíà ñèñòåìà;
+// xrRenderPC_R4\r4_grass_gpu.cpp ). r__grass_gpu: 1 = òğàâèíêè êåøó òğàâè æèâóòü ó ïàì'ÿò³ GPU, îá÷èñëşâàëüí³
+// øåéäåğè â³äñ³êàşòü ¿õ äëÿ êîæíîãî ïğîõîäó ( îñíîâíèé âèä, ë³íçà 3D-ïğèö³ëó, êàñêàäè ñîíöÿ, ëàìïè ) çà ôîğìóëàìè
+// ñòàğîãî êîäó, à òğàâà ìàëşºòüñÿ íåïğÿìèìè âèêëèêàìè; 0 = ñòàğèé øëÿõ. ×èòàºòüñÿ ï³ä ÷àñ çàâàíòàæåííÿ ğ³âíÿ: 0 òàì
+// ëèøàº ñòàğèé øëÿõ äî íàñòóïíîãî çàâàíòàæåííÿ; ï³ñëÿ çàâàíòàæåííÿ ç 1 îáèäâà çíà÷åííÿ ä³şòü îäğàçó.
+// r__grass_gpu_hiz: 1 = îñíîâíèé âèä ùå â³äêèäàº êîì³ğêè, çàòóëåí³ ãëèáèíîş ñàìå öüîãî êàäğó ( ï³ğàì³äà Hi-Z );
+// 0 = ëèøå âèäè é ğàä³óñ òğàâè.
+int ps_r__grass_gpu = 1;
+int ps_r__grass_gpu_hiz = 1;
+// Written by Ivan Danko, 2026-12-08: a measurement switch for the main view's grass draws ( r4_grass_gpu.cpp gpu_Dump;
+// not saved, CCC_GrassGpuProbe below ): 0 = the normal draws; 1 = the draws with the shadow twins = the depth and the
+// alpha test only, no colour ( the cost of a depth pre-pass ); 2 = the draws with a scissor of 1 x 1 pixel = no pixels
+// ( the cost of the geometry only ). With 1 or 2 the grass looks wrong: only for a test run.
+// Ñòâîğåíî (Ivan Danko, 2026-12-08): ïåğåìèêà÷ çàì³ğó äëÿ ìàëşâàííÿ òğàâè îñíîâíîãî âèäó ( r4_grass_gpu.cpp gpu_Dump;
+// íå çáåğ³ãàºòüñÿ, CCC_GrassGpuProbe íèæ÷å ): 0 = çâè÷àéíå ìàëşâàííÿ; 1 = ìàëşâàííÿ ò³íüîâèìè äâ³éíèêàìè = ëèøå
+// ãëèáèíà é àëüôà-òåñò, áåç êîëüîğó ( ö³íà ïîïåğåäíüîãî ïğîõîäó ãëèáèíè ); 2 = ìàëşâàííÿ ç íîæèöÿìè 1 x 1 ï³êñåëü =
+// áåç ï³êñåë³â ( ö³íà ëèøå ãåîìåòğ³¿ ). Ç 1 àáî 2 òğàâà âèãëÿäàº íåïğàâèëüíî: ëèøå äëÿ òåñòîâîãî ïğîãîíó.
+// Edited by Ivan Danko, 2026-12-08: 3 = the draws with the depth test off ( r4_grass_gpu.cpp gpu_Dump ): every
+// fragment of the grass runs the pixel shader - their count against "0" shows how many fragments the depth test
+// throws away now ( the room for a near-to-far order ). The grass and the light look wrong with 3: only for a test run.
+// Çì³íåíî (Ivan Danko, 2026-12-08): 3 = ìàëşâàííÿ áåç òåñòó ãëèáèíè ( r4_grass_gpu.cpp gpu_Dump ): êîæåí ôğàãìåíò
+// òğàâè çàïóñêàº ï³êñåëüíèé øåéäåğ - ¿õ ÷èñëî ïğîòè "0" ïîêàçóº, ñê³ëüêè ôğàãìåíò³â òåñò ãëèáèíè â³äêèäàº çàğàç
+// ( çàïàñ äëÿ ïîğÿäêó â³ä áëèæí³õ äî äàëüí³õ ). Ç 3 òğàâà é ñâ³òëî âèãëÿäàşòü íåïğàâèëüíî: ëèøå äëÿ òåñòîâîãî ïğîãîíó.
+int ps_r__grass_gpu_probe = 0;
+#endif
+
+// Screen Space Shaders. The second word of render flags, declared in xrEngine/defines.h and
+// defined here exactly as the donor does it - Monolith xrRender_console.cpp:481. Every bit starts
+// clear, so nothing changes until a command or the settings menu sets one.
+Flags32 psDeviceFlags2 = { 0 };
 
 float ps_r__Tree_w_rot = 10.0f;
 float ps_r__Tree_w_speed = 1.00f;
@@ -126,8 +217,11 @@ Flags32 ps_r2_ls_flags = { R2FLAG_SUN
                            R2FLAG_SUN_FOCUS | R2FLAG_SUN_TSM | R2FLAG_TONEMAP |
                            R2FLAG_VOLUMETRIC_LIGHTS }; // r2-only
 
+// NOT STOCK: tessellation starts switched off ( stock has R2FLAGEXT_ENABLE_TESSELLATION in this
+// list ), the same standard settings as the ambient occlusion above. A profile whose user.ltx
+// already holds r4_enable_tessellation is not affected.
 Flags32 ps_r2_ls_flags_ext = {
-    /*R2FLAGEXT_SSAO_OPT_DATA |*/ R2FLAGEXT_SSAO_HALF_DATA | R2FLAGEXT_ENABLE_TESSELLATION
+    /*R2FLAGEXT_SSAO_OPT_DATA |*/ R2FLAGEXT_SSAO_HALF_DATA /*| R2FLAGEXT_ENABLE_TESSELLATION*/
 };
 
 float ps_r2_df_parallax_h = 0.02f;
@@ -198,9 +292,21 @@ Flags32 ps_r2_rain_drops_flags = { R2FLAG_RAIN_DROPS | R2FLAG_RAIN_DROPS_CONTROL
 //- Mad Max
 float ps_r2_gloss_factor = 4.0f;
 //- Mad Max
+
+// Minimum-gloss floor for the legacy gloss method ( ssfx_gloss_method 0 ).
+// Ported from Monolith xrRender_console.cpp:514.
+float ps_r2_gloss_min = 0.0f;
+
+// Screen Space Shaders
+// The ps_ssfx_* variables are NOT defined here. Parts of them are read by xrEngine itself
+// (Environment wind animation and wetness), and this file is compiled separately into every
+// renderer DLL. They live in xrEngine/xr_ioc_cmd.cpp as ENGINE_API instead, so there is a single
+// shared instance.
+
 #ifndef _EDITOR
 #include "xrEngine/xr_ioconsole.h"
 #include "xrEngine/xr_ioc_cmd.h"
+#include "xrEngine/ssfx_console_vars.h"
 
 #if defined(USE_DX10) || defined(USE_DX11)
 #include "../xrRenderDX10/StateManager/dx10SamplerStateCache.h"
@@ -444,6 +550,423 @@ public:
     }
 };
 
+#if RENDER == R_R4
+// Item 9 stage B ( multithreading ): the shader build measurement into the log - how many shaders
+// came from the cache, how many were compiled and how long it took ( xrRenderPC_R4\r4.cpp ).
+void shader_build_stats_print();
+
+class CCC_ShaderBuildStats : public IConsole_Command {
+public:
+    CCC_ShaderBuildStats(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
+    virtual void Execute(LPCSTR args) { shader_build_stats_print(); }
+};
+
+// Item 9 stage D ( multithreading ): textures on all cores at level load ( ResourceManager.cpp,
+// CResourceManager::DeferredUpload ); 0 = one by one, as before.
+int ps_r__mt_textures = 1;
+// Edited by Ivan Danko, 2026-11-14: item 9 stage E point 4 ( multithreading ): the shaders built
+// ahead on all cores at renderer start ( xrRenderPC_R4\r4_shader_prebuild.h ); 0 = only when the
+// game asks for them, as before.
+// Çì³íåíî (Ivan Danko, 2026-11-14): ïóíêò 9 åòàï E ïóíêò 4 ( áàãàòîïîòîêîâ³ñòü ): øåéäåğè
+// çáèğàşòüñÿ íàïåğåä íà âñ³õ ÿäğàõ ï³ä ÷àñ çàïóñêó ğåíäåğà ( xrRenderPC_R4\r4_shader_prebuild.h );
+// 0 = ëèøå òîä³, êîëè ¿õ çàïèòóº ãğà, ÿê ³ ğàí³øå.
+int ps_r__shader_prebuild = 1;
+// Written by Ivan Danko, 2026-11-15: FPS fix step 1 "do not draw what cannot be seen"
+// ( xrRenderPC_R4\r4_R_render.cpp, r__dsgraph_build.cpp ). r__far_cull: far small objects are not
+// drawn when their diameter on the screen ( measured on a 1080-pixel-high screen with the view's
+// own zoom - the 3D scope lens has its own ) is under the limit: 0 = off, as before; 1 = soft
+// ( objects 2 px, particles 3 px ); 2 = stronger ( 4 px / 6 px ). Characters and monsters, trees,
+// LODs and glowing static meshes always stay. r__occlusion_ext: the frame's occlusion test ( HOM )
+// also for the 3D scope lens view and for the transparent pass ( particles ); 0 = as before.
+// Ñòâîğåíî (Ivan Danko, 2026-11-15): êğîê 1 âèïğàâëåííÿ FPS "íå ìàëşâàòè òå, ÷îãî íå âèäíî"
+// ( xrRenderPC_R4\r4_R_render.cpp, r__dsgraph_build.cpp ). r__far_cull: äğ³áí³ äàëåê³ îá'ºêòè íå
+// ìàëşşòüñÿ, êîëè ¿õí³é ä³àìåòğ íà åêğàí³ ( ì³ğÿºòüñÿ íà åêğàí³ âèñîòîş 1080 ï³êñåë³â ç³
+// çá³ëüøåííÿì öüîãî âèäó - ë³íçà 3D-ïğèö³ëó ìàº ñâîº ) ìåíøèé çà ìåæó: 0 = âèìêíåíî, ÿê ğàí³øå;
+// 1 = ì'ÿêî ( îá'ºêòè 2 ï³êñ., ÷àñòèíêè 3 ï³êñ. ); 2 = ñèëüí³øå ( 4 / 6 ï³êñ. ). Ïåğñîíàæ³ é
+// ìîíñòğè, äåğåâà, LOD ³ ñòàòè÷í³ ñ³òêè, ùî ñâ³òÿòüñÿ, ëèøàşòüñÿ çàâæäè. r__occlusion_ext:
+// ïåğåâ³ğêà ïåğåêğèòòÿ êàäğó ( HOM ) òàêîæ äëÿ âèäó ë³íçè 3D-ïğèö³ëó ³ äëÿ ïğîõîäó ïğîçîğîãî
+// ( ÷àñòèíêè ); 0 = ÿê ğàí³øå.
+// Edited by Ivan Danko, 2026-12-11: the default is 2 ( was 0 ). His order 2026-12-10 05:35: every new FPS function is
+// on by default, also in a new or a deleted profile; the night plan 2026-12-11 step 2.4.
+// Çì³íåíî (Ivan Danko, 2026-12-11): òèïîâå çíà÷åííÿ 2 ( áóëî 0 ). Éîãî íàêàç 2026-12-10 05:35: êîæíà íîâà ôóíêö³ÿ FPS
+// òèïîâî óâ³ìêíåíà, òàêîæ ó íîâîìó àáî âèäàëåíîìó ïğîô³ë³; êğîê 2.4 í³÷íîãî ïëàíó 2026-12-11.
+int ps_r__far_cull = 2;
+int ps_r__occlusion_ext = 1;
+// Written by Ivan Danko, 2026-12-06: the culling system, stage 1 ( xrRenderPC_R4\r4_R_render.cpp,
+// r__dsgraph_build.cpp ). r__transparent_static: how the transparent pass finds the level's static meshes it draws
+// ( glass, water, the distortion ): 1 = it walks only the branches of the static tree that hold such a mesh ( they
+// are marked once per level ) - the same meshes through fewer nodes; 0 = the whole tree, as before; 2 = the whole
+// tree, and "cpu_frame_stats 1" counts the meshes found in a branch without the mark ( must be 0 ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-06): ñèñòåìà â³äñ³êàííÿ, åòàï 1 ( xrRenderPC_R4\r4_R_render.cpp,
+// r__dsgraph_build.cpp ). r__transparent_static: ÿê ïğîõ³ä ïğîçîğîãî çíàõîäèòü ñòàòè÷í³ ñ³òêè ğ³âíÿ, ÿê³ â³í ìàëşº
+// ( ñêëî, âîäà, ñïîòâîğåííÿ ): 1 = â³í îáõîäèòü ëèøå ò³ ã³ëêè ñòàòè÷íîãî äåğåâà, äå º òàêà ñ³òêà ( âîíè ïîçíà÷àşòüñÿ
+// îäèí ğàç íà ğ³âåíü ) - ò³ ñàì³ ñ³òêè ÷åğåç ìåíøå âóçë³â; 0 = óñå äåğåâî, ÿê ğàí³øå; 2 = óñå äåğåâî, ³
+// "cpu_frame_stats 1" ğàõóº ñ³òêè, çíàéäåí³ â ã³ëö³ áåç ïîçíà÷êè ( ìàº áóòè 0 ).
+int ps_r__transparent_static = 1;
+// Written by Ivan Danko, 2026-12-08: the culling system, stage 2a-1 ( xrRenderPC_R4\r4.h, r4_R_render.cpp
+// r4_os_static, r__dsgraph_build.cpp r4_os_walk ). r__one_search: the deferred pass's static walk of the main view
+// ( and of the 3D scope lens view ): 0 = on the main thread, as before; 1 = the branches of the tree on the task
+// workers, then the main thread inserts what they found in the old order ( the same picture ).
+// r__one_search_depth: the level of the tree whose branches go to the workers ( 1 = the root's children ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-08): ñèñòåìà â³äñ³êàííÿ, åòàï 2a-1 ( xrRenderPC_R4\r4.h, r4_R_render.cpp
+// r4_os_static, r__dsgraph_build.cpp r4_os_walk ). r__one_search: ñòàòè÷íèé îáõ³ä â³äêëàäåíîãî ïğîõîäó îñíîâíîãî
+// âèäó ( ³ âèäó ë³íçè 3D-ïğèö³ëó ): 0 = ó ãîëîâíîìó ïîòîö³, ÿê ğàí³øå; 1 = ã³ëêè äåğåâà íà ğîáî÷èõ ïîòîêàõ,
+// ïîò³ì ãîëîâíèé ïîò³ê âñòàâëÿº çíàéäåíå â ñòàğîìó ïîğÿäêó ( òà ñàìà êàğòèíêà ). r__one_search_depth: ğ³âåíü
+// äåğåâà, ã³ëêè ÿêîãî éäóòü íà ğîáî÷³ ïîòîêè ( 1 = ä³òè êîğåíÿ ).
+// Edited by Ivan Danko, 2026-12-11: the default is 1 ( was 0 ). His order 2026-12-10 05:35: every new FPS function is
+// on by default, also in a new or a deleted profile; the night plan 2026-12-11 step 2.4.
+// Çì³íåíî (Ivan Danko, 2026-12-11): òèïîâå çíà÷åííÿ 1 ( áóëî 0 ). Éîãî íàêàç 2026-12-10 05:35: êîæíà íîâà ôóíêö³ÿ FPS
+// òèïîâî óâ³ìêíåíà, òàêîæ ó íîâîìó àáî âèäàëåíîìó ïğîô³ë³; êğîê 2.4 í³÷íîãî ïëàíó 2026-12-11.
+int ps_r__one_search = 1;
+int ps_r__one_search_depth = 3;
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 - the depth cut of the lamps' volumetric light
+// ( xrRenderPC_R4\r4_rendertarget_phase_ssfx.cpp ssfx_volumetric_depth_fill, r4_rendertarget_accum_spot.cpp
+// accum_volumetric ). r__vol_depth_cut: 1 = a 1/8 depth buffer made from the scene depth drops, before the pixel
+// shader, only the slice points that the shader itself adds as 0 ( behind the scene ) - the same picture; 0 = no
+// depth buffer, as before; 2 = the test: only the dropped points are drawn, and the log line
+// "* Volumetric cut test" must show 0 values that are not 0.
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ñõåìà V1 - çğ³ç ãëèáèíîş îá'ºìíîãî ñâ³òëà ëàìï
+// ( xrRenderPC_R4\r4_rendertarget_phase_ssfx.cpp ssfx_volumetric_depth_fill, r4_rendertarget_accum_spot.cpp
+// accum_volumetric ). r__vol_depth_cut: 1 = áóôåğ ãëèáèíè 1/8 ç ãëèáèíè ñöåíè â³äêèäàº äî ï³êñåëüíîãî øåéäåğà
+// ëèøå òî÷êè çğ³ç³â, ÿê³ øåéäåğ ñàì äîäàº ÿê 0 ( çà ñöåíîş ) - òà ñàìà êàğòèíêà; 0 = áåç áóôåğà ãëèáèíè, ÿê
+// ğàí³øå; 2 = ïåğåâ³ğêà: ìàëşşòüñÿ ëèøå â³äêèíóò³ òî÷êè, ³ ğÿäîê æóğíàëó "* Volumetric cut test" ìàº ïîêàçàòè
+// 0 íåíóëüîâèõ çíà÷åíü.
+int ps_r__vol_depth_cut = 1;
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 ( xrRenderPC_R4\r4_rendertarget_accum_spot.cpp
+// accum_spot, lamp_shadow_cut_test; shader accum_base.ps ). r__lamp_shadow_cut: 1 = the light of a shadowed lamp
+// skips its shadow filter where the lamp adds exactly 0 whatever the filter gives ( light 0, lamp texture 0 or SSS
+// value 0 ) - the same picture; 0 = the filter on every pixel, as before; 2 = the test: every 30th frame one lamp is
+// drawn with 1 and with 0 into a test target, and the results are compared bit for bit ( the log line
+// "* Lamp shadow cut test" must show different: 0 ). Only with SSS and r2_sun_quality above low; else no effect.
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ñõåìà S1 ( xrRenderPC_R4\r4_rendertarget_accum_spot.cpp
+// accum_spot, lamp_shadow_cut_test; øåéäåğ accum_base.ps ). r__lamp_shadow_cut: 1 = ñâ³òëî ëàìïè ç ò³ííş
+// ïğîïóñêàº ñâ³é ô³ëüòğ ò³í³ òàì, äå ëàìïà äîäàº ğ³âíî 0 çà áóäü-ÿêîãî ğåçóëüòàòó ô³ëüòğà ( ñâ³òëî 0, òåêñòóğà
+// ëàìïè 0 àáî çíà÷åííÿ SSS 0 ) - òà ñàìà êàğòèíêà; 0 = ô³ëüòğ íà êîæíîìó ï³êñåë³, ÿê ğàí³øå; 2 = ïåğåâ³ğêà: êîæåí
+// 30-é êàäğ îäíà ëàìïà ìàëşºòüñÿ ç 1 ³ ç 0 ó ïğîáíèé áóôåğ, ³ ğåçóëüòàòè ïîğ³âíşşòüñÿ ïîá³òíî ( ğÿäîê æóğíàëó
+// "* Lamp shadow cut test" ìàº ïîêàçàòè different: 0 ). Ëèøå ç SSS ³ r2_sun_quality âèùå çà íèçüêó; ³íàêøå áåç ä³¿.
+int ps_r__lamp_shadow_cut = 1;
+#ifndef R__LAMP_SHADOW_CUT_MAX
+#define R__LAMP_SHADOW_CUT_MAX 2
+#endif
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( r4_rendertarget_phase_smap_S.cpp smap_pair_swap, KB
+// gpu_frame.md "Item B" ). r__smap_pair: 1 = the lamps' shadow atlases go in turn between two depth textures ( one
+// shadow map more in video memory, the same picture ), 0 = one texture as before, 2 = TEST: as 1 + the check of the
+// atlas's shader view after its lamps ( the log line "* Smap pair test" ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ïğîºêò S4 ( r4_rendertarget_phase_smap_S.cpp smap_pair_swap, áàçà
+// gpu_frame.md "Item B" ). r__smap_pair: 1 = àòëàñè ò³íåé ëàìï ïî ÷åğç³ ì³æ äâîìà òåêñòóğàìè ãëèáèíè ( íà îäíó êàğòó
+// ò³íåé á³ëüøå ó â³äåîïàì'ÿò³, òà ñàìà êàğòèíêà ), 0 = îäíà òåêñòóğà, ÿê ğàí³øå, 2 = ÏÅĞÅÂ²ĞÊÀ: ÿê 1 + ïåğåâ³ğêà
+// âèãëÿäó àòëàñó äëÿ øåéäåğà ï³ñëÿ éîãî ëàìï ( ğÿäîê æóğíàëó "* Smap pair test" ).
+int ps_r__smap_pair = 1;
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut ( xrRenderCommon\Light_DB.cpp shot_cut_end; his "Äà, äåëàé"
+// 2026-12-11 ). r__shot_shadow_cut: 1 = of the weapon shot lights only the r__shot_shadow_near nearest to the camera
+// cast a shadow, the others light without it ( the 3D scope lens view keeps them all ); 0 = all cast it, as before.
+// r__shot_shadow_near: how many keep the shadow ( 0..8; the player's own shot is nearly always the nearest ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): çğ³ç ò³íåé ïîñòğ³ë³â ( xrRenderCommon\Light_DB.cpp shot_cut_end ).
+// r__shot_shadow_cut: 1 = ç³ ñâ³òåë ïîñòğ³ë³â ò³íü ìàşòü ëèøå r__shot_shadow_near íàéáëèæ÷èõ äî êàìåğè, ³íø³ ñâ³òÿòü
+// áåç íå¿ ( âèãëÿä 3D-ïğèö³ëó ëèøàº âñ³ ); 0 = ò³íü ìàşòü óñ³, ÿê ğàí³øå. r__shot_shadow_near: ñê³ëüêè ëèøàşòü ò³íü
+// ( 0..8; âëàñíèé ïîñòğ³ë ãğàâöÿ ìàéæå çàâæäè íàéáëèæ÷èé ).
+// Edited by Ivan Danko, 2026-12-11: on by default again - the stall of runs 67-71 ( ~23 ms in the shadow maps of a
+// kept shot light in its last frame ) is fixed by fix 3 ( r2_R_lights.cpp r4_lamp_no_reach; run 72; KB log.md );
+// "r__shot_shadow_cut 0" turns it off
+// Çì³íåíî (Ivan Danko, 2026-12-11): çíîâó òèïîâî óâ³ìêíåíî - çàòğèìêó ïğîãîí³â 67-71 âèïğàâëåíî ( âèïğàâëåííÿ 3,
+// ïğîã³í 72 ); "r__shot_shadow_cut 0" âèìèêàº
+int ps_r__shot_shadow_cut = 1;
+int ps_r__shot_shadow_near = 2;
+// Written by Ivan Danko, 2026-12-09: culling stage 2b-1 ( "r__lamp_lists", xrRenderPC_R4\r4_lamp_lists.h ): 0 = the lamps'
+// object lists as before, 1 = found by a task worker, 2 = the test ( as 0 + the compare with the worker's lists )
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 2b-1 â³äñ³êàííÿ ( "r__lamp_lists", xrRenderPC_R4\r4_lamp_lists.h ): 0 = ñïèñêè îá'ºêò³â
+// ëàìï, ÿê ğàí³øå, 1 = ¿õ çíàõîäèòü ğîáî÷èé ïîò³ê, 2 = ïåğåâ³ğêà ( ÿê 0 + ïîğ³âíÿííÿ ç³ ñïèñêàìè ğîáî÷îãî ïîòîêó )
+int ps_r__lamp_lists = 1;
+// Written by Ivan Danko, 2026-12-09: culling stage 2b-2 ( "r__lamp_static", xrRenderPC_R4\r4_lamp_lists.h ): 0 = the shadowed
+// lamps' sectors, portals and static walk as before, 1 = made by a task worker, 2 = the test ( as 0 + the compare )
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 2b-2 â³äñ³êàííÿ ( "r__lamp_static", xrRenderPC_R4\r4_lamp_lists.h ): 0 = ñåêòîğè, ïîğòàëè é
+// îáõ³ä ñòàòèêè ëàìï ç ò³ííş, ÿê ğàí³øå, 1 = ¿õ ğîáèòü ğîáî÷èé ïîò³ê, 2 = ïåğåâ³ğêà ( ÿê 0 + ïîğ³âíÿííÿ )
+int ps_r__lamp_static = 1;
+// Written by Ivan Danko, 2026-12-09: culling stage 4, ruler 4-0 ( "r__caster_ruler", xrRenderPC_R4\r4_caster_cut.h ): 1 = while
+// "cpu_frame_stats 1", every visual of a shadowed lamp's search in the main view is tested: can its shadow reach the
+// view? The log line "* Caster cut ( stage 4 ruler )" counts them every 5 s; nothing is skipped ( the same picture ).
+// 0 = off.
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 4 â³äñ³êàííÿ, çàì³ğ 4-0 ( "r__caster_ruler", xrRenderPC_R4\r4_caster_cut.h ): 1 =
+// ïîêè "cpu_frame_stats 1", êîæåí â³çóàë ïîøóêó ëàìïè ç ò³ííş â ãîëîâíîìó âèä³ ïåğåâ³ğÿºòüñÿ: ÷è ìîæå éîãî ò³íü
+// ä³ñòàòè âèä? Ğÿäîê æóğíàëó "* Caster cut ( stage 4 ruler )" ğàõóº ¿õ êîæí³ 5 ñ; í³÷îãî íå ïğîïóñêàºòüñÿ ( òà ñàìà
+// êàğòèíêà ). 0 = âèìêíåíî.
+int ps_r__caster_ruler = 0;
+// Written by Ivan Danko, 2026-12-15: culling step 2.2 "r__caster_cut" ( xrRenderPC_R4\r4_caster_cut.h ): 1 = a visual
+// of a shadowed lamp's search in the main view whose shadow cannot reach the view ( the test of ruler 4-0 ) is not
+// put into the lamp's shadow map; 0 = the old way. KB culling_system.md "Stage 4 design".
+// Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.2 â³äñ³êàííÿ "r__caster_cut" ( xrRenderPC_R4\r4_caster_cut.h ):
+// 1 = â³çóàë ïîøóêó ëàìïè ç ò³ííş â ãîëîâíîìó âèä³, ÷èÿ ò³íü íå ìîæå ä³ñòàòè âèä ( ïåğåâ³ğêà çàì³ğó 4-0 ), íå éäå
+// äî êàğòè ò³í³ ëàìïè; 0 = ïî-ñòàğîìó. Áàçà çíàíü culling_system.md "Stage 4 design".
+int ps_r__caster_cut = 0;
+// Written by Ivan Danko, 2026-12-09: culling stage 5, ruler 8d-0 ( "r__occ_ruler", xrRenderPC_R4\r4_occ_ruler.h ): 1 = while
+// "cpu_frame_stats 1" and the grass on the GPU with its Hi-Z, the main view's opaque visuals are tested against this
+// frame's depth ( the game shader occ_ruler.cs ); the log line "* Occlusion ruler ( stage 5, 8d-0 )" counts the hidden
+// ones every 5 s; nothing is skipped ( the same picture ). 0 = off.
+// Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 5 â³äñ³êàííÿ, çàì³ğ 8d-0 ( "r__occ_ruler", xrRenderPC_R4\r4_occ_ruler.h ): 1 = ïîêè
+// "cpu_frame_stats 1" ³ òğàâà íà GPU ç ¿¿ Hi-Z, íåïğîçîğ³ â³çóàëè ãîëîâíîãî âèäó ïåğåâ³ğÿşòüñÿ ïğîòè ãëèáèíè öüîãî
+// êàäğó ( øåéäåğ ãğè occ_ruler.cs ); ğÿäîê æóğíàëó "* Occlusion ruler ( stage 5, 8d-0 )" ğàõóº ñõîâàí³ êîæí³ 5 ñ;
+// í³÷îãî íå ïğîïóñêàºòüñÿ ( òà ñàìà êàğòèíêà ). 0 = âèìêíåíî.
+// Edited by Ivan Danko, 2026-12-09: culling stage 5, ruler 8d-2a ( xrRenderPC_R4\r4_occ_fine_ruler.cpp ): 2 = 1 + two finer CPU
+// occlusion buffers drawn after HOM's own on its thread ( (a) level.hom, (a)+(b) + level.cform closer than 300 m ); the
+// log lines "* Occlusion ruler 8d-2a" count every 5 s the visuals each buffer hides against this frame's depth ( caught
+// / false ) and the buffers' time. Only counted ( the same picture ); slow while on.
+// Çì³íåíî (Ivan Danko, 2026-12-09): åòàï 5 â³äñ³êàííÿ, çàì³ğ 8d-2a ( xrRenderPC_R4\r4_occ_fine_ruler.cpp ): 2 = 1 + äâà äğ³áí³ø³ áóôåğè
+// çàòóëÿííÿ íà CPU, íàìàëüîâàí³ ï³ñëÿ âëàñíîãî áóôåğà HOM ó éîãî ïîòîö³ ( (a) level.hom, (a)+(b) + level.cform áëèæ÷å
+// 300 ì ); ğÿäêè æóğíàëó "* Occlusion ruler 8d-2a" êîæí³ 5 ñ ğàõóşòü â³çóàëè, ÿê³ õîâàº êîæåí áóôåğ, ïğîòè ãëèáèíè
+// öüîãî êàäğó ( âï³éìàíî / õèáíî ), ³ ÷àñ áóôåğ³â. Ëèøå ï³äğàõóíîê ( òà ñàìà êàğòèíêà ); ïîâ³ëüíî, ïîêè ââ³ìêíåíî.
+int ps_r__occ_ruler = 0;
+// Written by Ivan Danko, 2026-12-10: culling stage 5, 8d-3 ( "r__occ_fine", xrRenderPC_R4\r4_occ_ruler.h ): the
+// main view's occlusion test of its visuals ( HOM.cpp CHOM::visible( vis_data& ) / visible_worker ): 0 = the stock
+// 64 x 64 HOM buffer, as before; 1 = the finer CPU buffer (a) of the ruler 8d-2a ( the same level.hom triangles, 256
+// cells across, rounded outward ), made on the HOM thread every frame, with the stock delay after "visible"; 2 = the
+// same, "visible" re-tested 2 frames later. "cpu_frame_stats 1" adds the line "* Occlusion 8d-3" every 5 s.
+// Ñòâîğåíî (Ivan Danko, 2026-12-10): åòàï 5 â³äñ³êàííÿ, 8d-3 ( "r__occ_fine", xrRenderPC_R4\r4_occ_ruler.h ): ïåğåâ³ğêà
+// çàòóëÿííÿ â³çóàë³â îñíîâíîãî âèäó ( HOM.cpp CHOM::visible( vis_data& ) / visible_worker ): 0 = ñòîêîâèé áóôåğ HOM
+// 64 x 64, ÿê ğàí³øå; 1 = äğ³áí³øèé áóôåğ CPU (a) çàì³ğó 8d-2a ( ò³ ñàì³ òğèêóòíèêè level.hom, 256 êë³òèíîê óïîïåğåê,
+// çàîêğóãëåííÿ íàçîâí³ ), ùî ğîáèòüñÿ â ïîòîö³ HOM ùîêàäğó, ç³ ñòîêîâîş çàòğèìêîş ï³ñëÿ "âèäíî"; 2 = òå ñàìå, "âèäíî"
+// ïåğåâ³ğÿºòüñÿ çíîâó ÷åğåç 2 êàäğè. "cpu_frame_stats 1" äîäàº ğÿäîê "* Occlusion 8d-3" êîæí³ 5 ñ.
+// Edited by Ivan Danko, 2026-12-11: the default is 1 ( was 0 ). His order 2026-12-10 05:35: every new FPS function is
+// on by default, also in a new or a deleted profile; the night plan 2026-12-11 step 2.4.
+// Çì³íåíî (Ivan Danko, 2026-12-11): òèïîâå çíà÷åííÿ 1 ( áóëî 0 ). Éîãî íàêàç 2026-12-10 05:35: êîæíà íîâà ôóíêö³ÿ FPS
+// òèïîâî óâ³ìêíåíà, òàêîæ ó íîâîìó àáî âèäàëåíîìó ïğîô³ë³; êğîê 2.4 í³÷íîãî ïëàíó 2026-12-11.
+int ps_r__occ_fine = 1;
+// Written by Ivan Danko, 2026-12-10: FPS plan step 2b part B ( back; xrRenderCommon\ParticleEffect.cpp, r4_ps_geom_* ):
+// "mt_particles_geom 1" = the vertices of the transparent pass's sprite particle effects are built once a frame, all
+// at once on all cores, into one vertex buffer, and every draw of the frame ( the 3D scope lens, the main view, the
+// heat haze ) takes them from there; "mt_particles_geom 0" = each draw builds them again, as before. The same
+// picture. "cpu_frame_stats 1" adds the line "* Particles part B" every 5 s. It was in xrEngine until step 4f.
+// Ñòâîğåíî (Ivan Danko, 2026-12-10): êğîê 2á ïëàíó FPS, ÷àñòèíà B ( ïîâåğíóòà; xrRenderCommon\ParticleEffect.cpp,
+// r4_ps_geom_* ): "mt_particles_geom 1" = âåğøèíè åôåêò³â-ñïğàéò³â ïğîõîäó ïğîçîğîãî áóäóşòüñÿ ğàç íà êàäğ, óñ³
+// ğàçîì íà âñ³õ ÿäğàõ, â îäèí áóôåğ âåğøèí, ³ êîæíå ìàëşâàííÿ êàäğó ( ë³íçà 3D-ïğèö³ëó, îñíîâíèé âèä, ìàğåâî ) áåğå
+// ¿õ çâ³äòè; "mt_particles_geom 0" = êîæíå ìàëşâàííÿ áóäóº ¿õ çíîâó, ÿê ğàí³øå. Òà ñàìà êàğòèíêà.
+// "cpu_frame_stats 1" äîäàº ğÿäîê "* Particles part B" êîæí³ 5 ñ. Äî êğîêó 4ä êîìàíäà áóëà â xrEngine.
+int ps_mt_particles_geom = 1;
+// Written by Ivan Danko, 2026-12-10: Crowd F-2 ( plan step 3c, the FPS with many NPC; r__dsgraph_build.cpp,
+// r4_smap_ps_skip ): "r__smap_ps_skip 1" = a shadow map's search without its second priority ( without "-tsh", and
+// the rain's search ) skips the particle effects and groups at their entry, before the group lock, while no
+// particle effect got a shader such a search could take ( r4_ps_smap_capable, ParticleEffect.cpp ): the
+// same lists, the same picture; "r__smap_ps_skip 0" = each one is walked and rejected, as before.
+// "cpu_frame_stats 1": the field "skipped early" in the line "* Particles in shadow views ( Crowd C-4 )".
+// Ñòâîğåíî (Ivan Danko, 2026-12-10): Crowd F-2 ( êğîê 3â ïëàíó, FPS ç áàãàòüìà NPC; r__dsgraph_build.cpp,
+// r4_smap_ps_skip ): "r__smap_ps_skip 1" = ïîøóê êàğòè ò³í³ áåç äğóãîãî ïğ³îğèòåòó ( áåç "-tsh", à òàêîæ ïîøóê
+// äîùó ) ïğîïóñêàº åôåêòè é ãğóïè ÷àñòèíîê íà ¿õíüîìó âõîä³, äî çàìêà ãğóïè, ïîêè æîäåí åôåêò ÷àñòèíîê íå îòğèìàâ
+// øåéäåğà, ÿêèé òàêèé ïîøóê ì³ã áè âçÿòè ( r4_ps_smap_capable, ParticleEffect.cpp ): ò³ ñàì³ ñïèñêè, òà
+// ñàìà êàğòèíêà; "r__smap_ps_skip 0" = êîæåí îáõîäèòüñÿ é â³äêèäàºòüñÿ, ÿê ğàí³øå. "cpu_frame_stats 1": ïîëå
+// "skipped early" ó ğÿäêó "* Particles in shadow views ( Crowd C-4 )".
+int ps_r__smap_ps_skip = 1;
+// Written by Ivan Danko, 2026-12-11: step 2.3 part 2 - the deferred pass's search skips the particle effects and
+// groups at their entry while no particle shader can be drawn in that pass ( r__dsgraph_build.cpp, r4_smap_ps_skip;
+// 1 = on, 0 = the old way ). "cpu_frame_stats 1": "deferred search skipped early" in the step 2.3 line.
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.3, ÷àñòèíà 2 - ïîøóê ïğîõîäó deferred ïğîïóñêàº åôåêòè é ãğóïè ÷àñòèíîê
+// íà âõîä³, ïîêè æîäåí øåéäåğ ÷àñòèíîê íå ìîæå ìàëşâàòèñÿ â öüîìó ïğîõîä³ ( r__dsgraph_build.cpp, r4_smap_ps_skip;
+// 1 = óâ³ìêí., 0 = ïî-ñòàğîìó ). "cpu_frame_stats 1": "deferred search skipped early" ó ğÿäêó êğîêó 2.3.
+int ps_r__deferred_ps_skip = 1;
+// Written by Ivan Danko, 2026-12-11: step 2.1 "r__mt_search", part 1 - the transparent pass's particle effects go into
+// its lists on a task worker ( xrRenderPC_R4\r4_R_render.cpp, r4_mts_*; 1 = on, 0 = the old way ). "cpu_frame_stats 1":
+// the "Search 2.1" line after the particle lines.
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.1 "r__mt_search", ÷àñòèíà 1 - åôåêòè ÷àñòèíîê ïğîçîğîãî ïğîõîäó
+// ïîòğàïëÿşòü ó éîãî ñïèñêè íà ğîáî÷îìó ïîòîö³ çàäà÷ ( xrRenderPC_R4\r4_R_render.cpp, r4_mts_*; 1 = óâ³ìêí.,
+// 0 = ïî-ñòàğîìó ). "cpu_frame_stats 1": ğÿäîê "Search 2.1" ï³ñëÿ ğÿäê³â ÷àñòèíîê.
+int ps_r__mt_search = 0;
+// Written by Ivan Danko, 2026-12-15: step 2.1 part 2 "r__forward_list" - the transparent pass of a view takes the
+// object list its deferred pass made this frame instead of making it again ( xrRenderPC_R4\r4_R_render.cpp, r4_fl_*;
+// 1 = on, 0 = the old way, 2 = test: the query as before + the compare ). "cpu_frame_stats 1": the "Search 2.1 part 2"
+// line after the "Search 2.1" line.
+// Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.1, ÷àñòèíà 2 "r__forward_list" - ïğîçîğèé ïğîõ³ä âèäó áåğå ñïèñîê
+// îá'ºêò³â, ÿêèé éîãî â³äêëàäåíèé ïğîõ³ä çğîáèâ ó öüîìó êàäğ³, à íå ğîáèòü éîãî çíîâó ( xrRenderPC_R4\r4_R_render.cpp,
+// r4_fl_*; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó, 2 = òåñò: çàïèò ÿê ğàí³øå + ïîğ³âíÿííÿ ). "cpu_frame_stats 1": ğÿäîê
+// "Search 2.1 part 2" ï³ñëÿ ğÿäêà "Search 2.1".
+int ps_r__forward_list = 0;
+// Written by Ivan Danko, 2026-12-15: step 2.1 part 3 "r__sun_early" - the sun cascades' searches are made by task
+// workers before the cascades ( xrRenderPC_R4\r2_R_lights.cpp + r2_R_sun.cpp, r4_sun_*; 1 = on, 0 = the old way,
+// 2 = test: the search as before + the compare ). "cpu_frame_stats 1": the "Sun early" line after the "Lamp static"
+// line.
+// Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.1, ÷àñòèíà 3 "r__sun_early" - ïîøóêè êàñêàä³â ñîíöÿ ğîáëÿòü ğîáî÷³
+// ïîòîêè äî êàñêàä³â ( xrRenderPC_R4\r2_R_lights.cpp + r2_R_sun.cpp, r4_sun_*; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó, 2 = òåñò:
+// ïîøóê ÿê ğàí³øå + ïîğ³âíÿííÿ ). "cpu_frame_stats 1": ğÿäîê "Sun early" ï³ñëÿ ğÿäêà "Lamp static".
+int ps_r__sun_early = 0;
+// Written by Ivan Danko, 2026-12-11: step 2.3 part 1 - the particle sprites of one list of the transparent pass's level
+// graph whose vertices lie one after another are drawn with one call ( ParticleEffect.cpp, r4_ps_merge_*; 1 = on,
+// 0 = the old way ). "cpu_frame_stats 1": "merged" in the step 2.3 graph line.
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.3, ÷àñòèíà 1 - ñïğàéòè ÷àñòèíîê îäíîãî ñïèñêó ãğàôà ğ³âíÿ ïğîõîäó
+// ïğîçîğîãî, ÷è¿ âåğøèíè ëåæàòü îäíà çà îäíîş, ìàëşşòüñÿ îäíèì âèêëèêîì ( ParticleEffect.cpp, r4_ps_merge_*;
+// 1 = óâ³ìêí., 0 = ïî-ñòàğîìó ). "cpu_frame_stats 1": "merged" ó ğÿäêó ãğàôà êğîêó 2.3.
+int ps_r__ps_merge = 1;
+// Written by Ivan Danko, 2026-12-11: step 1.3 "r__mt_bones" - the bones of the deferred pass's skeletons on the task
+// workers ( r4_R_render.cpp, the bones phase; SkeletonRigid.cpp: each skeleton has its own lock; 1 = on, 0 = the old
+// way ). "cpu_frame_stats 1": the two "Bones phase" lines after the "One search" line.
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 1.3 "r__mt_bones" - ê³ñòêè ñêåëåò³â â³äêëàäåíîãî ïğîõîäó íà ğîáî÷èõ ïîòîêàõ
+// çàäà÷ ( r4_R_render.cpp, ôàçà ê³ñòîê; SkeletonRigid.cpp: êîæåí ñêåëåò ìàº âëàñíèé çàìîê; 1 = óâ³ìêí.,
+// 0 = ïî-ñòàğîìó ). "cpu_frame_stats 1": äâà ğÿäêè "Bones phase" ï³ñëÿ ğÿäêà "One search".
+// Edited by Ivan Danko, 2026-12-15: step 1.3 - on by default ( the owner's decision: an optimization; the main
+// thread -0.21 ms in the fight A/B of runs 81 + 82 )
+// Çì³íåíî (Ivan Danko, 2026-12-15): êğîê 1.3 - òèïîâî ââ³ìêíåíî ( ğ³øåííÿ âëàñíèêà: îïòèì³çàö³ÿ; îñíîâíèé ïîò³ê
+// -0,21 ìñ â A/B áîş ïğîãîí³â 81 + 82 )
+// Edited by Ivan Danko, 2026-12-16: step 1.3 - "r__mt_bones 2" = 1 + the bones phase of the shadowed lamps
+// ( xrRenderPC_R4\r2_R_lights.cpp r4_lamp_bones, r4_R_render.cpp r4_mtb_lamps_run: the skeletons of their lamp lists
+// get their bones on the task workers before the lamps' searches ). "cpu_frame_stats 1": the two "Bones phase,
+// shadowed lamps" lines after the "Bones phase" lines.
+// Çì³íåíî (Ivan Danko, 2026-12-16): êğîê 1.3 - "r__mt_bones 2" = 1 + ôàçà ê³ñòîê ëàìï ç ò³ííş
+// ( xrRenderPC_R4\r2_R_lights.cpp r4_lamp_bones, r4_R_render.cpp r4_mtb_lamps_run: ñêåëåòè ¿õí³õ ñïèñê³â ëàìï
+// îòğèìóşòü ê³ñòêè íà ğîáî÷èõ ïîòîêàõ çàäà÷ äî ïîøóê³â ëàìï ). "cpu_frame_stats 1": äâà ğÿäêè "Bones phase,
+// shadowed lamps" ï³ñëÿ ğÿäê³â "Bones phase".
+// Edited by Ivan Danko, 2026-12-16 ( later ): "r__mt_bones 2" also runs the bones phase of each sun cascade's search
+// ( xrRenderPC_R4\r2_R_sun.cpp r4_mtb_sun_mark, r4_R_render.cpp r4_mtb_sub_phase, r__dsgraph_render.cpp: the
+// skeletons of the objects the search draws, after its object list ). "cpu_frame_stats 1": the two "Bones phase, sun
+// cascades" lines after the lamps' lines.
+// Çì³íåíî (Ivan Danko, 2026-12-16, ï³çí³øå): "r__mt_bones 2" òàêîæ âèêîíóº ôàçó ê³ñòîê ïîøóêó êîæíîãî êàñêàäó ñîíöÿ
+// ( xrRenderPC_R4\r2_R_sun.cpp r4_mtb_sun_mark, r4_R_render.cpp r4_mtb_sub_phase, r__dsgraph_render.cpp: ñêåëåòè
+// îá'ºêò³â, ÿê³ ìàëşº ïîøóê, ï³ñëÿ éîãî ñïèñêó îá'ºêò³â ). "cpu_frame_stats 1": äâà ğÿäêè "Bones phase, sun
+// cascades" ï³ñëÿ ğÿäê³â ëàìï.
+int ps_r__mt_bones = 1;
+// Written by Ivan Danko, 2026-12-15: stage G "r__mt_sort" - the sorts of the level graph's draw lists on the task
+// workers ( xrRenderCommon\r__dsgraph_render.cpp, r4_srt_*; 0 = the old way, 1 = on, 2 = the test: the old sorts
+// compared with the workers' order, the draw order stays the old one ). "cpu_frame_stats 1": the "Sort G" lines after
+// the step 2.1 lines.
+// Ñòâîğåíî (Ivan Danko, 2026-12-15): åòàï G "r__mt_sort" - ñîğòóâàííÿ ñïèñê³â ìàëşâàííÿ ãğàôà ğ³âíÿ íà ğîáî÷èõ
+// ïîòîêàõ çàäà÷ ( xrRenderCommon\r__dsgraph_render.cpp, r4_srt_*; 0 = ïî-ñòàğîìó, 1 = óâ³ìêí., 2 = òåñò: ñòàğ³
+// ñîğòóâàííÿ, çâ³ğåí³ ç ïîğÿäêîì ğîáî÷èõ ïîòîê³â, ïîğÿäîê ìàëşâàííÿ ëèøàºòüñÿ ñòàğèì ). "cpu_frame_stats 1": ğÿäêè
+// "Sort G" ï³ñëÿ ğÿäê³â êğîêó 2.1.
+int ps_r__mt_sort = 0;
+// Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the particle update coefficient of Anomaly
+// (Monolith xrRender_console.cpp ps_particle_update_coeff, console particle_update_mod 0.04 .. 10): the
+// update step of every effect is multiplied by it (ParticleEffectDef.cpp GetUStep / GetFStep), the
+// turbulence strength too (xrParticles); 1 = 33 ms (30 updates a second), 0.5 = 60, 2 = 15.
+// Ïåğåíåñåííÿ ç Monolith (àâòîğ themrdemonized) - Ivan Danko, 2026-11-17: êğîê 2 ïëàíó FPS - êîåô³ö³ºíò îíîâëåííÿ ÷àñòèíîê ç Anomaly
+// (Monolith xrRender_console.cpp ps_particle_update_coeff, êîíñîëü particle_update_mod 0.04 .. 10): íà
+// íüîãî ìíîæèòüñÿ êğîê îíîâëåííÿ êîæíîãî åôåêòó (ParticleEffectDef.cpp GetUStep / GetFStep) ³ ñèëà
+// çàâèõğåíü (xrParticles); 1 = 33 ìñ (30 îíîâëåíü íà ñåêóíäó), 0.5 = 60, 2 = 15.
+float ps_particle_update_coeff = 1.f;
+
+// Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the console commands part_export / part_import of
+// Anomaly (Monolith xr_ioc_cmd.cpp CCC_PART_Export / CCC_PART_Import + r4.cpp ExportParticles /
+// ImportParticles). Adapted: the DX11 renderer registers them here, not the engine through two new
+// IRender functions (that would change the interface of every renderer). part_export reloads the
+// particle library and writes every effect and group as loose .pe / .pg files into gamedata\particles
+// (the folder is emptied first); part_import reads the loose files and writes gamedata\particles.xr.
+// Both reload the particle library: main menu only - effects alive in a level would keep pointers to
+// freed descriptions (the same in Anomaly).
+// Ïåğåíåñåííÿ ç Monolith (àâòîğ themrdemonized) - Ivan Danko, 2026-11-17: êğîê 2 ïëàíó FPS - êîíñîëüí³ êîìàíäè part_export / part_import
+// ç Anomaly (Monolith xr_ioc_cmd.cpp CCC_PART_Export / CCC_PART_Import + r4.cpp ExportParticles /
+// ImportParticles). Àäàïòîâàíî: ¿õ ğåºñòğóº òóò ğåíäåğ DX11, à íå ğóø³é ÷åğåç äâ³ íîâ³ ôóíêö³¿ IRender
+// (öå çì³íèëî á ³íòåğôåéñ óñ³õ ğåíäåğ³â). part_export ïåğåçàâàíòàæóº á³áë³îòåêó ÷àñòèíîê ³ çàïèñóº
+// êîæåí åôåêò ³ ãğóïó îêğåìèìè ôàéëàìè .pe / .pg ó gamedata\particles (òåêà ñïåğøó î÷èùàºòüñÿ);
+// part_import ÷èòàº îêğåì³ ôàéëè ³ çàïèñóº gamedata\particles.xr. Îáèäâ³ ïåğåçàâàíòàæóşòü á³áë³îòåêó
+// ÷àñòèíîê: ëèøå â ãîëîâíîìó ìåíş - åôåêòè, æèâ³ íà ğ³âí³, òğèìàëè á âêàç³âíèêè íà çâ³ëüíåí³ îïèñè
+// (òàê ñàìî â Anomaly).
+class CCC_PART_Export : public IConsole_Command {
+public:
+    CCC_PART_Export(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+
+    virtual void Execute(LPCSTR args) {
+        Msg("Exporting particles...");
+        Msg("Export particles with R4");
+        RImplementation.PSLibrary.Reload();
+        RImplementation.PSLibrary.Save2();
+    }
+};
+
+class CCC_PART_Import : public IConsole_Command {
+public:
+    CCC_PART_Import(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+
+    virtual void Execute(LPCSTR args) {
+        Msg("Importing particles...");
+        Msg("Import particles with R4");
+        RImplementation.PSLibrary.OnDestroy();
+        RImplementation.PSLibrary.Load2();
+        RImplementation.PSLibrary.Save();
+        RImplementation.PSLibrary.Reload();
+    }
+};
+
+// Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR settings ( xrRenderPC_R4\r4_fsr3_frame.cpp ).
+// r__upscaler: 0 = off, as before; 1 = AMD FSR 3.1 ( stage 1: Native AA at the output size, with Screen
+// Space Shaders only ). r__fsr_sharpness: the FSR sharpening ( RCAS ) 0-1, 0 = off, AMD default 0.8.
+// r__fsr_jitter: the sub-pixel shift of the frame, 1 = on ( FSR needs it ), 0 = off ( a test ).
+// r__fsr_lanczos: the AMD Lanczos table, 0 = auto ( AMD cards ), 1 = on, 2 = off. r__fsr_debug: 0 = off,
+// 1 = the AMD debug picture on the screen, 2 = AMD checks the frame values and writes warnings to the log.
+// The 5 AMD tuning values ( ffx_fsr3upscaler.h, AMD defaults and ranges ): r__fsr_velocity_factor 1.0
+// ( 0-1 ), r__fsr_reactive_scale 1.0 ( 0 and up, here 0-10 ), r__fsr_shading_scale 1.0 ( 0 and up,
+// here 0-10 ), r__fsr_accumulation 0.333 ( 0-1 ), r__fsr_min_disocclusion -0.333 ( -1..1 ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-02): åòàï FSR, êğîê 1 - íàëàøòóâàííÿ FSR ( xrRenderPC_R4\r4_fsr3_frame.cpp ).
+// r__upscaler: 0 = âèìêíåíî, ÿê ğàí³øå; 1 = AMD FSR 3.1 ( êğîê 1: Native AA ó ğîçì³ğ³ âèâîäó, ëèøå ç³
+// Screen Space Shaders ). r__fsr_sharpness: ğ³çê³ñòü FSR ( RCAS ) 0-1, 0 = âèìêíåíî, òèïîâî â AMD 0.8.
+// r__fsr_jitter: ñóáï³êñåëüíèé çñóâ êàäğó, 1 = óâ³ìêíåíî ( â³í ïîòğ³áåí FSR ), 0 = âèìêíåíî ( ïåğåâ³ğêà ).
+// r__fsr_lanczos: òàáëèöÿ Ëàíöîøà AMD, 0 = àâòîìàòè÷íî ( â³äåîêàğòè AMD ), 1 = óâ³ìêíåíî, 2 = âèìêíåíî.
+// r__fsr_debug: 0 = âèìêíåíî, 1 = íàëàãîäæóâàëüíå çîáğàæåííÿ AMD íà åêğàí³, 2 = AMD ïåğåâ³ğÿº çíà÷åííÿ
+// êàäğó ³ ïèøå ïîïåğåäæåííÿ â æóğíàë. 5 çíà÷åíü íàëàøòóâàííÿ AMD ( ffx_fsr3upscaler.h, òèïîâ³ çíà÷åííÿ ³
+// ìåæ³ AMD ): r__fsr_velocity_factor 1.0 ( 0-1 ), r__fsr_reactive_scale 1.0 ( â³ä 0, òóò 0-10 ),
+// r__fsr_shading_scale 1.0 ( â³ä 0, òóò 0-10 ), r__fsr_accumulation 0.333 ( 0-1 ),
+// r__fsr_min_disocclusion -0.333 ( -1..1 ).
+int ps_r__upscaler = 0;
+float ps_r__fsr_sharpness = 0.8f;
+int ps_r__fsr_jitter = 1;
+int ps_r__fsr_lanczos = 0;
+int ps_r__fsr_debug = 0;
+float ps_r__fsr_tuning[5] = {1.0f, 1.0f, 1.0f, 0.333f, -0.333f};
+// Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap with a console switch ( decided
+// 2026-12-02: both looks in the game, the console picks one ). ssfx_es_tonemap: 0 = the game's own
+// tonemap, as before; 1 = the tonemap, the bloom add and the exposure measurement of
+// Enhanced Shaders ( the default ). Screen Space Shaders only: the shaders read it as the constant ssfx_es_tonemap
+// ( Blender_Recorder_StandartBinding.cpp; gamedata\shaders\r3\common_functions.h ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-03): òîíìàï³íã Enhanced Shaders ç ïåğåìèêà÷åì ó êîíñîë³ ( ğ³øåííÿ
+// 2026-12-02: îáèäâà âèãëÿäè â ãğ³, êîíñîëü îáèğàº îäèí ). ssfx_es_tonemap: 0 = âëàñíèé òîíìàï³íã ãğè,
+// ÿê ğàí³øå; 1 = òîíìàï³íã, äîäàâàííÿ áëóìó ³ âèì³ğşâàííÿ åêñïîçèö³¿ Enhanced Shaders ( òèïîâî ). Ëèøå
+// ç³ Screen Space Shaders: øåéäåğè ÷èòàşòü éîãî ÿê êîíñòàíòó ssfx_es_tonemap
+// ( Blender_Recorder_StandartBinding.cpp; gamedata\shaders\r3\common_functions.h ).
+// Edited by Ivan Danko, 2026-12-03: the default is 1, chosen after the in-game comparison ( in the
+// test the Enhanced Shaders look was better, and with 0 the water flickered ).
+// Çì³íåíî (Ivan Danko, 2026-12-03): òèïîâå çíà÷åííÿ 1, îáğàíå ï³ñëÿ ïîğ³âíÿííÿ â ãğ³ ( ó ïåğåâ³ğö³
+// âèãëÿä Enhanced Shaders áóâ êğàùèì, à ç 0 âîäà ìåğåõò³ëà ).
+int ps_ssfx_es_tonemap = 1;
+
+// Written by Ivan Danko, 2026-12-08: r__grass_gpu_probe ( ps_r__grass_gpu_probe above ) is not saved: a test run
+// switches it, the profile never keeps it ( as cpu_frame_stats, xr_ioc_cmd.cpp CCC_CpuFrameStats )
+// Ñòâîğåíî (Ivan Danko, 2026-12-08): r__grass_gpu_probe ( ps_r__grass_gpu_probe âèùå ) íå çáåğ³ãàºòüñÿ: éîãî
+// ïåğåìèêàº òåñòîâèé ïğîã³í, ïğîô³ëü í³êîëè éîãî íå òğèìàº ( ÿê cpu_frame_stats, xr_ioc_cmd.cpp CCC_CpuFrameStats )
+class CCC_GrassGpuProbe : public CCC_Integer {
+public:
+    // Edited by Ivan Danko, 2026-12-08: the range 0..3 ( 3 = the draws without the depth test, see the variable )
+    // Çì³íåíî (Ivan Danko, 2026-12-08): ä³àïàçîí 0..3 ( 3 = ìàëşâàííÿ áåç òåñòó ãëèáèíè, äèâ. çì³ííó )
+    CCC_GrassGpuProbe(LPCSTR N, int* V) : CCC_Integer(N, V, 0, 3){};
+    virtual void Save(IWriter*) {}
+};
+
+// Written by Ivan Danko, 2026-12-10: r__detail_density ( the grass density: a smaller value is denser grass ). A value
+// out of the bounds ( an older profile, the presets before 2026-12-10 with 0.12 ) becomes the nearest bound; CCC_Float
+// refuses it, and the density then stays at the code default 0.3. A text that is not a number is refused as before.
+// Íàïèñàíî (Ivan Danko, 2026-12-10): r__detail_density ( ãóñòîòà òğàâè: ìåíøå çíà÷åííÿ - ãóñò³øà òğàâà ). Çíà÷åííÿ ïîçà
+// ìåæàìè ( ñòàğèé ïğîô³ëü, ïğåñåòè äî 2026-12-10 ç 0.12 ) ñòàº íàéáëèæ÷îş ìåæåş; CCC_Float éîãî â³äêèäàº, ³ ãóñòîòà
+// òîä³ ëèøàºòüñÿ òèïîâîş ç êîäó, 0.3. Òåêñò, ùî íå º ÷èñëîì, â³äêèäàºòüñÿ, ÿê ³ ğàí³øå.
+class CCC_DetailDensity : public CCC_Float {
+public:
+    CCC_DetailDensity(LPCSTR N, float* V, float _min, float _max) : CCC_Float(N, V, _min, _max){};
+    virtual void Execute(LPCSTR args) {
+        char* end = nullptr;
+        const float v = float(strtod(args, &end));
+        if (end == args) {
+            InvalidSyntax();
+            return;
+        }
+        // NaN fails both tests and becomes min / NaN íå ïğîõîäèòü îáèäâ³ ïåğåâ³ğêè ³ ñòàº min
+        *value = v > min ? (v < max ? v : max) : min;
+    }
+};
+
+// Written by Ivan Danko, 2026-12-11: a test switch that a profile never keeps ( as r__grass_gpu_probe above ). His
+// order 2026-12-10 05:35: the test rulers out of the profile. r__caster_ruler and r__occ_ruler use it. An old profile
+// line is still read once at the start; the next exit does not write it again ( CCC_SaveCFG writes the profile anew ).
+// Ñòâîğåíî (Ivan Danko, 2026-12-11): òåñòîâèé ïåğåìèêà÷, ÿêîãî ïğîô³ëü í³êîëè íå òğèìàº ( ÿê r__grass_gpu_probe âèùå ).
+// Éîãî íàêàç 2026-12-10 05:35: òåñòîâ³ çàì³ğè íå â ïğîô³ë³. Éîãî áåğóòü r__caster_ruler ³ r__occ_ruler. Ñòàğèé ğÿäîê
+// ïğîô³ëş ùå ÷èòàºòüñÿ îäèí ğàç ïğè ñòàğò³; íàñòóïíèé âèõ³ä éîãî âæå íå ïèøå ( CCC_SaveCFG ïèøå ïğîô³ëü çàíîâî ).
+class CCC_RulerInteger : public CCC_Integer {
+public:
+    CCC_RulerInteger(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max){};
+    virtual void Save(IWriter*) {}
+};
+#endif // RENDER == R_R4
+
 #if RENDER != R_R1
 #include "r__pixel_calculator.h"
 class CCC_BuildSSA : public IConsole_Command {
@@ -595,6 +1118,55 @@ public:
 #endif //	DEBUG
 #endif //	(RENDER == R_R3) || (RENDER == R_R4)
 
+class CCC_ssfx_cascades : public CCC_Vector3 {
+public:
+    void apply() {
+#if defined(USE_DX10) || defined(USE_DX11)
+        RImplementation.init_cacades();
+#endif
+    }
+
+    CCC_ssfx_cascades(LPCSTR N, Fvector3* V, const Fvector3 _min, const Fvector3 _max)
+        : CCC_Vector3(N, V, _min, _max){};
+
+    virtual void Execute(LPCSTR args) {
+        CCC_Vector3::Execute(args);
+        apply();
+    }
+
+    virtual void Status(TStatus& S) {
+        CCC_Vector3::Status(S);
+        apply();
+    }
+};
+
+// One sun cascade size for the SSFX settings page. ssfx_shadow_cascades carries the three of them
+// at once; the page has a slider for each, and the cascades have to be rebuilt after any of them
+// moves, exactly as after the whole command.
+class CCC_ssfx_ui_cascade : public CCC_Float {
+public:
+    CCC_ssfx_ui_cascade(LPCSTR N, float* V, float _min, float _max)
+        : CCC_Float(N, V, _min, _max){};
+
+    virtual void Execute(LPCSTR args) {
+        CCC_Float::Execute(args);
+#if defined(USE_DX10) || defined(USE_DX11)
+        RImplementation.init_cacades();
+#endif
+    }
+};
+
+// The rain cover map's resolution as the author lists it: his entry N stands for 2^( N + 6 ).
+static xr_token tok_wet_cover_res[] = {
+    { "ui_mcm_lst_ssfx_cover_64", 64 },
+    { "ui_mcm_lst_ssfx_cover_128", 128 },
+    { "ui_mcm_lst_ssfx_cover_256", 256 },
+    { "ui_mcm_lst_ssfx_cover_512", 512 },
+    { "ui_mcm_lst_ssfx_cover_1024", 1024 },
+    { "ui_mcm_lst_ssfx_cover_2048", 2048 },
+    { 0, 0 },
+};
+
 //-----------------------------------------------------------------------
 void xrRender_initconsole() {
     CMD3(CCC_Preset, "_preset", &ps_Preset, qpreset_token);
@@ -608,6 +1180,139 @@ void xrRender_initconsole() {
 
     // Common
     CMD1(CCC_Screenshot, "screenshot");
+#if RENDER == R_R4
+    // Item 9 stage B ( multithreading ): the shader build measurement
+    CMD1(CCC_ShaderBuildStats, "r__shader_build_stats");
+    // Item 9 stage D ( multithreading ): textures on all cores at level load ( 0 = one by one )
+    CMD4(CCC_Integer, "r__mt_textures", &ps_r__mt_textures, 0, 1);
+    // Edited by Ivan Danko, 2026-11-14: item 9 stage E point 4 - the shaders built ahead on all
+    // cores ( 0 = only when the game asks for them )
+    // Çì³íåíî (Ivan Danko, 2026-11-14): ïóíêò 9 åòàï E ïóíêò 4 - øåéäåğè çáèğàşòüñÿ íàïåğåä íà âñ³õ
+    // ÿäğàõ ( 0 = ëèøå òîä³, êîëè ¿õ çàïèòóº ãğà )
+    CMD4(CCC_Integer, "r__shader_prebuild", &ps_r__shader_prebuild, 0, 1);
+    // Edited by Ivan Danko, 2026-11-15: FPS fix step 1 - far small objects not drawn ( 0 off,
+    // 1 soft, 2 stronger ) and the frame's occlusion test for the 3D scope lens view and the
+    // transparent pass ( 0 = as before )
+    // Çì³íåíî (Ivan Danko, 2026-11-15): êğîê 1 âèïğàâëåííÿ FPS - äğ³áí³ äàëåê³ îá'ºêòè íå
+    // ìàëşşòüñÿ ( 0 âèìê., 1 ì'ÿêî, 2 ñèëüí³øå ) ³ ïåğåâ³ğêà ïåğåêğèòòÿ êàäğó äëÿ âèäó ë³íçè
+    // 3D-ïğèö³ëó òà ïğîõîäó ïğîçîğîãî ( 0 = ÿê ğàí³øå )
+    CMD4(CCC_Integer, "r__far_cull", &ps_r__far_cull, 0, 2);
+    CMD4(CCC_Integer, "r__occlusion_ext", &ps_r__occlusion_ext, 0, 1);
+    // Written by Ivan Danko, 2026-12-06: the culling system, stage 1 - the transparent pass's static walk ( 1 = only
+    // the marked branches; 0 = the whole tree, as before; 2 = the whole tree with the check )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-06): ñèñòåìà â³äñ³êàííÿ, åòàï 1 - ñòàòè÷íèé îáõ³ä ïğîõîäó ïğîçîğîãî ( 1 = ëèøå
+    // ïîçíà÷åí³ ã³ëêè; 0 = óñå äåğåâî, ÿê ğàí³øå; 2 = óñå äåğåâî ç ïåğåâ³ğêîş )
+    CMD4(CCC_Integer, "r__transparent_static", &ps_r__transparent_static, 0, 2);
+    // Written by Ivan Danko, 2026-12-08: the culling system, stage 2a-1 - the static walk on the task workers ( 0 =
+    // on the main thread, as before ) and the level its branches are cut at
+    // Ñòâîğåíî (Ivan Danko, 2026-12-08): ñèñòåìà â³äñ³êàííÿ, åòàï 2a-1 - ñòàòè÷íèé îáõ³ä íà ğîáî÷èõ ïîòîêàõ
+    // ( 0 = ó ãîëîâíîìó ïîòîö³, ÿê ğàí³øå ) ³ ğ³âåíü, íà ÿêîìó ğ³æóòüñÿ éîãî ã³ëêè
+    CMD4(CCC_Integer, "r__one_search", &ps_r__one_search, 0, 1);
+    CMD4(CCC_Integer, "r__one_search_depth", &ps_r__one_search_depth, 1, 8);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 - the depth cut of the lamps' volumetric light
+    // ( 1 = on; 0 = off, as before; 2 = the test, see above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ñõåìà V1 - çğ³ç ãëèáèíîş îá'ºìíîãî ñâ³òëà ëàìï ( 1 = óâ³ìê.;
+    // 0 = âèìê., ÿê ğàí³øå; 2 = ïåğåâ³ğêà, äèâ. âèùå )
+    CMD4(CCC_Integer, "r__vol_depth_cut", &ps_r__vol_depth_cut, 0, 2);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S1 ( ps_r__lamp_shadow_cut above; 1 = on, 0 = off as
+    // before, 2 = the test )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ñõåìà S1 ( ps_r__lamp_shadow_cut âèùå; 1 = óâ³ìê., 0 = âèìê., ÿê
+    // ğàí³øå, 2 = ïåğåâ³ğêà )
+    CMD4(CCC_Integer, "r__lamp_shadow_cut", &ps_r__lamp_shadow_cut, 0, R__LAMP_SHADOW_CUT_MAX);
+    // Written by Ivan Danko, 2026-12-09: the GPU plan, design S4 ( ps_r__smap_pair above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): ïëàí GPU, ïğîºêò S4 ( ps_r__smap_pair âèùå )
+    CMD4(CCC_Integer, "r__smap_pair", &ps_r__smap_pair, 0, 2);
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut ( ps_r__shot_shadow_cut above; 1 = on, 0 = as before )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-11): çğ³ç ò³íåé ïîñòğ³ë³â ( ps_r__shot_shadow_cut âèùå; 1 = óâ³ìê., 0 = ÿê
+    // ğàí³øå )
+    CMD4(CCC_Integer, "r__shot_shadow_cut", &ps_r__shot_shadow_cut, 0, 1);
+    CMD4(CCC_Integer, "r__shot_shadow_near", &ps_r__shot_shadow_near, 0, 8);
+    // Written by Ivan Danko, 2026-12-09: culling stage 2b-1 - the lamps' object lists on a task worker
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 2b-1 â³äñ³êàííÿ - ñïèñêè îá'ºêò³â ëàìï íà ğîáî÷îìó ïîòîö³
+    CMD4(CCC_Integer, "r__lamp_lists", &ps_r__lamp_lists, 0, 2);
+    // Written by Ivan Danko, 2026-12-09: culling stage 2b-2 - the lamps' portals and static walk on a task worker
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 2b-2 â³äñ³êàííÿ - ïîğòàëè é îáõ³ä ñòàòèêè ëàìï íà ğîáî÷îìó ïîòîö³
+    CMD4(CCC_Integer, "r__lamp_static", &ps_r__lamp_static, 0, 2);
+    // Written by Ivan Danko, 2026-12-09: culling stage 4, ruler 4-0 ( ps_r__caster_ruler above; 0 = off, 1 = counted )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 4 â³äñ³êàííÿ, çàì³ğ 4-0 ( ps_r__caster_ruler âèùå; 0 = âèìê., 1 = ï³äğàõóíîê )
+    // Edited by Ivan Danko, 2026-12-11: a test switch, the profile never keeps it ( CCC_RulerInteger above; was
+    // CCC_Integer )
+    // Çì³íåíî (Ivan Danko, 2026-12-11): òåñòîâèé ïåğåìèêà÷, ïğîô³ëü éîãî íå òğèìàº ( CCC_RulerInteger âèùå;
+    // áóëî CCC_Integer )
+    CMD4(CCC_RulerInteger, "r__caster_ruler", &ps_r__caster_ruler, 0, 1);
+    // Written by Ivan Danko, 2026-12-15: culling step 2.2 ( ps_r__caster_cut above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.2 â³äñ³êàííÿ ( ps_r__caster_cut âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "r__caster_cut", &ps_r__caster_cut, 0, 1);
+    // Written by Ivan Danko, 2026-12-09: culling stage 5, ruler 8d-0 ( ps_r__occ_ruler above; 0 = off, 1 = counted )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-09): åòàï 5 â³äñ³êàííÿ, çàì³ğ 8d-0 ( ps_r__occ_ruler âèùå; 0 = âèìê., 1 = ï³äğàõóíîê )
+    // Edited by Ivan Danko, 2026-12-09: culling stage 5, ruler 8d-2a ( ps_r__occ_ruler above ): 2 = + the CPU buffers 8d-2a ( was 0..1 )
+    // Çì³íåíî (Ivan Danko, 2026-12-09): åòàï 5 â³äñ³êàííÿ, çàì³ğ 8d-2a ( ps_r__occ_ruler âèùå ): 2 = + áóôåğè CPU 8d-2a ( áóëî 0..1 )
+    // Edited by Ivan Danko, 2026-12-11: a test switch, the profile never keeps it ( CCC_RulerInteger above; was
+    // CCC_Integer )
+    // Çì³íåíî (Ivan Danko, 2026-12-11): òåñòîâèé ïåğåìèêà÷, ïğîô³ëü éîãî íå òğèìàº ( CCC_RulerInteger âèùå;
+    // áóëî CCC_Integer )
+    CMD4(CCC_RulerInteger, "r__occ_ruler", &ps_r__occ_ruler, 0, 2);
+    // Written by Ivan Danko, 2026-12-10: culling stage 5, 8d-3 ( ps_r__occ_fine above; 0 = the stock test )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-10): åòàï 5 â³äñ³êàííÿ, 8d-3 ( ps_r__occ_fine âèùå; 0 = ñòîêîâà ïåğåâ³ğêà )
+    CMD4(CCC_Integer, "r__occ_fine", &ps_r__occ_fine, 0, 2);
+    // Written by Ivan Danko, 2026-12-10: FPS plan step 2b part B ( ps_mt_particles_geom above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-10): êğîê 2á ïëàíó FPS, ÷àñòèíà B ( ps_mt_particles_geom âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "mt_particles_geom", &ps_mt_particles_geom, 0, 1);
+    // Written by Ivan Danko, 2026-12-10: Crowd F-2 ( ps_r__smap_ps_skip above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-10): Crowd F-2 ( ps_r__smap_ps_skip âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "r__smap_ps_skip", &ps_r__smap_ps_skip, 0, 1);
+    // Written by Ivan Danko, 2026-12-11: step 2.3 part 2 ( ps_r__deferred_ps_skip above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.3, ÷àñòèíà 2 ( ps_r__deferred_ps_skip âèùå; 1 = óâ³ìêí.,
+    // 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "r__deferred_ps_skip", &ps_r__deferred_ps_skip, 0, 1);
+    // Written by Ivan Danko, 2026-12-11: step 2.1 part 1 ( ps_r__mt_search above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.1, ÷àñòèíà 1 ( ps_r__mt_search âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "r__mt_search", &ps_r__mt_search, 0, 1);
+    // Written by Ivan Danko, 2026-12-15: step 2.1 part 2 ( ps_r__forward_list above; 1 = on, 0 = the old way,
+    // 2 = test )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.1, ÷àñòèíà 2 ( ps_r__forward_list âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó,
+    // 2 = òåñò )
+    CMD4(CCC_Integer, "r__forward_list", &ps_r__forward_list, 0, 2);
+    // Written by Ivan Danko, 2026-12-15: step 2.1 part 3 ( ps_r__sun_early above; 1 = on, 0 = the old way, 2 = test )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-15): êğîê 2.1, ÷àñòèíà 3 ( ps_r__sun_early âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó,
+    // 2 = òåñò )
+    CMD4(CCC_Integer, "r__sun_early", &ps_r__sun_early, 0, 2);
+    // Written by Ivan Danko, 2026-12-11: step 2.3 part 1 ( ps_r__ps_merge above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 2.3, ÷àñòèíà 1 ( ps_r__ps_merge âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    CMD4(CCC_Integer, "r__ps_merge", &ps_r__ps_merge, 0, 1);
+    // Written by Ivan Danko, 2026-12-11: step 1.3 ( ps_r__mt_bones above; 1 = on, 0 = the old way )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-11): êğîê 1.3 ( ps_r__mt_bones âèùå; 1 = óâ³ìêí., 0 = ïî-ñòàğîìó )
+    // Edited by Ivan Danko, 2026-12-16: step 1.3 - 2 = 1 + the shadowed lamps ( ps_r__mt_bones above )
+    // Çì³íåíî (Ivan Danko, 2026-12-16): êğîê 1.3 - 2 = 1 + ëàìïè ç ò³ííş ( ps_r__mt_bones âèùå )
+    // Edited by Ivan Danko, 2026-12-16 ( later ): 2 = 1 + the shadowed lamps + the sun cascades
+    // Çì³íåíî (Ivan Danko, 2026-12-16, ï³çí³øå): 2 = 1 + ëàìïè ç ò³ííş + êàñêàäè ñîíöÿ
+    CMD4(CCC_Integer, "r__mt_bones", &ps_r__mt_bones, 0, 2);
+    // Written by Ivan Danko, 2026-12-15: stage G ( ps_r__mt_sort above; 0 = the old way, 1 = on, 2 = the test )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-15): åòàï G ( ps_r__mt_sort âèùå; 0 = ïî-ñòàğîìó, 1 = óâ³ìêí., 2 = òåñò )
+    CMD4(CCC_Integer, "r__mt_sort", &ps_r__mt_sort, 0, 2);
+    // Ported by Ivan Danko, 2026-11-17, from Monolith (author themrdemonized): FPS plan step 2 - the particle update coefficient and the
+    // particle export / import of Anomaly (see above)
+    // Ïåğåíåñåííÿ ç Monolith (àâòîğ themrdemonized) - Ivan Danko, 2026-11-17: êğîê 2 ïëàíó FPS - êîåô³ö³ºíò îíîâëåííÿ ÷àñòèíîê ³
+    // åêñïîğò / ³ìïîğò ÷àñòèíîê ç Anomaly (äèâ. âèùå)
+    CMD4(CCC_Float, "particle_update_mod", &ps_particle_update_coeff, 0.04f, 10.f);
+    CMD1(CCC_PART_Export, "part_export");
+    CMD1(CCC_PART_Import, "part_import");
+    // Written by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR settings ( see above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-02): åòàï FSR, êğîê 1 - íàëàøòóâàííÿ FSR ( äèâ. âèùå )
+    CMD4(CCC_Integer, "r__upscaler", &ps_r__upscaler, 0, 1);
+    CMD4(CCC_Float, "r__fsr_sharpness", &ps_r__fsr_sharpness, 0.f, 1.f);
+    CMD4(CCC_Integer, "r__fsr_jitter", &ps_r__fsr_jitter, 0, 1);
+    CMD4(CCC_Integer, "r__fsr_lanczos", &ps_r__fsr_lanczos, 0, 2);
+    CMD4(CCC_Integer, "r__fsr_debug", &ps_r__fsr_debug, 0, 2);
+    CMD4(CCC_Float, "r__fsr_velocity_factor", &ps_r__fsr_tuning[0], 0.f, 1.f);
+    CMD4(CCC_Float, "r__fsr_reactive_scale", &ps_r__fsr_tuning[1], 0.f, 10.f);
+    CMD4(CCC_Float, "r__fsr_shading_scale", &ps_r__fsr_tuning[2], 0.f, 10.f);
+    CMD4(CCC_Float, "r__fsr_accumulation", &ps_r__fsr_tuning[3], 0.f, 1.f);
+    CMD4(CCC_Float, "r__fsr_min_disocclusion", &ps_r__fsr_tuning[4], -1.f, 1.f);
+    // Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap switch ( see above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-03): ïåğåìèêà÷ òîíìàï³íãó Enhanced Shaders ( äèâ. âèùå )
+    CMD4(CCC_Integer, "ssfx_es_tonemap", &ps_ssfx_es_tonemap, 0, 1);
+#endif
 
     //	Igor: just to test bug with rain/particles corruption
     CMD1(CCC_RestoreQuadIBData, "r_restore_quad_ib_data");
@@ -634,8 +1339,67 @@ void xrRender_initconsole() {
 
     //.	CMD4(CCC_Float,		"r__detail_density",	&ps_r__Detail_density,		.05f,	0.99f
     //);
+    // Grass density. Monolith xrRender_console.cpp:1267 registers this over 0.04 .. 1.0; Infernis
+    // clamped it to 0.2 .. 0.6, so two thirds of the donor's travel was unreachable and the slider
+    // could neither thin the grass out nor fill a field. The bounds below are the donor's own.
+    // The default stays 0.3 rather than the donor's 0.6: the grass radius here is 152 m instead of
+    // the donor's 48 m, so doubling the density would triple the blade count over ten times the
+    // area on a profile that never touched the slider. Anyone who wants 0.6 can reach it now.
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-10: the densest value is 0.18 ( was 0.04, the donor's ). His stress test 2026-12-10
+    // ( 0.04, 250 m, Zaton ) put 20.8 M blades into the cache: 2042 MB, the grass drawn the old way, 9 FPS. His words:
+    // "ïîñòàâü â èãğå îãğàíè÷åíèå òğàâû ïî ãóñòîòå íà 0,18 ìàêñèìóì, ıòî èãğàáåëüíî è ãóñòîòà õîğîøàÿ". The sliders
+    // take the bounds from here; CCC_DetailDensity ( above ) turns a smaller value into 0.18
+    // Çì³íåíî (Ivan Danko, 2026-12-10): íàéãóñò³øå çíà÷åííÿ 0.18 ( áóëî 0.04, ÿê ó äîíîğà ). Éîãî ñòğåñ-òåñò 2026-12-10
+    // ( 0.04, 250 ì, Çàòîí ) ïîêëàâ ó êåø 20,8 ìëí òğàâèíîê: 2042 ÌÁ, òğàâà ñòàğèì øëÿõîì, 9 FPS. Éîãî ñëîâà - âèùå.
+    // Ïîâçóíêè áåğóòü ìåæ³ çâ³äñè; CCC_DetailDensity ( âèùå ) ğîáèòü ìåíøå çíà÷åííÿ ğ³âíèì 0.18
+    CMD4(CCC_DetailDensity, "r__detail_density", &ps_r__Detail_density, 0.18f, 1.0f);
+#else
+    // The other renderers: the game's own range, Infernis xrRender_console.cpp:637.
     CMD4(CCC_Float, "r__detail_density", &ps_r__Detail_density, .2f, 0.6f);
-	
+#endif
+
+    // Screen Space Shaders. Grass height, Monolith xrRender_console.cpp:1269. Same bounds and
+    // default as the donor. Like r__detail_density above it writes the variable the decompressor
+    // reads, so a new value lands on every slot unpacked after the command, without a map reload.
+    CMD4(CCC_Float, "r__detail_height", &ps_r__Detail_height, 0.5f, 2.0f);
+
+    // Screen Space Shaders. Grass draw distance. Monolith exposes this as r__detail_radius and
+    // rebuilds the whole grass cache for it; here the cache is a fixed 152 m and this shortens it,
+    // which is the same thing to the player and needs no map reload. Upper bound is the cache.
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-07: the grass draw distance up to 250 m ( his request ): the R4 grass cache holds
+    // 252 m now ( dm_size 126, DetailManager.h ); the default stays 152 m ( ps_r__Detail_radius above )
+    // Çì³íåíî (Ivan Danko, 2026-12-07): äàëüí³ñòü ïğîìàëüîâóâàííÿ òğàâè äî 250 ì ( íà éîãî ïğîõàííÿ ): êåø òğàâè R4
+    // òåïåğ òğèìàº 252 ì ( dm_size 126, DetailManager.h ); òèïîâå çíà÷åííÿ ëèøàºòüñÿ 152 ì ( ps_r__Detail_radius âèùå )
+    CMD4(CCC_Float, "r__detail_radius", &ps_r__Detail_radius, 8.0f, 250.0f);
+#else
+    CMD4(CCC_Float, "r__detail_radius", &ps_r__Detail_radius, 8.0f, 152.0f);
+#endif
+
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8c - the far grass thinning ( ps_r__detail_far_* above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-06): êğîê 8â ïëàíó FPS - ïğîğ³äæóâàííÿ äàëåêî¿ òğàâè ( ps_r__detail_far_* âèùå )
+    CMD4(CCC_Float, "r__detail_far_start", &ps_r__detail_far_start, 0.0f, 152.0f);
+    CMD4(CCC_Float, "r__detail_far_density", &ps_r__detail_far_density, 0.1f, 1.0f);
+    CMD4(CCC_Float, "r__detail_far_comp", &ps_r__detail_far_comp, 0.0f, 1.0f);
+    // Written by Ivan Danko, 2026-12-06: FPS plan step 8b - the grass in the shadow passes ( ps_r__detail_shadow_cull above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-06): êğîê 8á ïëàíó FPS - òğàâà â ïğîõîäàõ ò³íåé ( ps_r__detail_shadow_cull âèùå )
+    CMD4(CCC_Integer, "r__detail_shadow_cull", &ps_r__detail_shadow_cull, 0, 1);
+    // Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU" ( ps_r__grass_gpu* above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-07): íîâà ñèñòåìà òğàâè "òğàâà íà GPU" ( ps_r__grass_gpu* âèùå )
+    CMD4(CCC_Integer, "r__grass_gpu", &ps_r__grass_gpu, 0, 1);
+    CMD4(CCC_Integer, "r__grass_gpu_hiz", &ps_r__grass_gpu_hiz, 0, 1);
+    // Written by Ivan Danko, 2026-12-08: the measurement switch of the grass draws ( ps_r__grass_gpu_probe above )
+    // Ñòâîğåíî (Ivan Danko, 2026-12-08): ïåğåìèêà÷ çàì³ğó ìàëşâàííÿ òğàâè ( ps_r__grass_gpu_probe âèùå )
+    CMD2(CCC_GrassGpuProbe, "r__grass_gpu_probe", &ps_r__grass_gpu_probe);
+#endif
+
+    // Screen Space Shaders. Monolith xrRender_console.cpp:1712-1713. The first switches grass
+    // casting shadows on, the second stops a blade shrinking as it fades out in the distance.
+    CMD3(CCC_Mask, "r__enable_grass_shadow", &psDeviceFlags2, rsGrassShadow);
+    CMD3(CCC_Mask, "r__no_scale_on_fade", &psDeviceFlags2, rsNoScale);
+
 	CMD4(CCC_Float, "r__d_tree_w_amp", &ps_r__Tree_w_amp, .001f, 1.f);
     CMD4(CCC_Float, "r__d_tree_w_rot", &ps_r__Tree_w_rot, .01f, 100.f);
     CMD4(CCC_Float, "r__d_tree_w_speed", &ps_r__Tree_w_speed, 1.0f, 10.f);
@@ -694,14 +1458,34 @@ void xrRender_initconsole() {
     CMD4(CCC_Float, "r2_ls_dsm_kernel", &ps_r2_ls_dsm_kernel, .1f, 3.f);
     CMD4(CCC_Float, "r2_ls_psm_kernel", &ps_r2_ls_psm_kernel, .1f, 3.f);
     CMD4(CCC_Float, "r2_ls_ssm_kernel", &ps_r2_ls_ssm_kernel, .1f, 3.f);
+    // Screen Space Shaders: the upper limit is the donor's 3, not stock CoP's 1. The author's
+    // "shadow LOD quality" slider runs 0.5 .. 3 and with the old limit everything above 1 was
+    // refused by the console. The value is only a multiplier in Light_Render_Direct_ComputeXFS
+    // and the resulting size is clamped to ssfx_shadows there, same as in the donor.
+#if RENDER == R_R4
+    CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
+#else
+    // The other renderers: the game's own range, Infernis xrRender_console.cpp:697.
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 1.f);
+#endif
 
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-06: DX11 has no z-prefill ( always off, r4_R_render.cpp ), so "r2_zfill" and
+    // "r2_zfill_depth" are not registered: an old line of a settings file only gets "! Unknown command" in the log
+    // ( XR_IOConsole.cpp ).
+    // Çì³íåíî (Ivan Danko, 2026-12-06): ó DX11 íåìàº ïîïåğåäíüîãî çàïîâíåííÿ ãëèáèíè ( çàâæäè âèìêíåíå,
+    // r4_R_render.cpp ), òîìó "r2_zfill" ³ "r2_zfill_depth" íå ğåºñòğóşòüñÿ: ñòàğèé ğÿäîê ôàéëó íàëàøòóâàíü ëèøå
+    // äàº â æóğíàë³ "! Unknown command" ( XR_IOConsole.cpp ).
+#else
     CMD3(CCC_Mask, "r2_zfill", &ps_r2_ls_flags, R2FLAG_ZFILL);
     CMD4(CCC_Float, "r2_zfill_depth", &ps_r2_zfill, .001f, .5f);
+#endif
     CMD3(CCC_Mask, "r2_allow_r1_lights", &ps_r2_ls_flags, R2FLAG_R1LIGHTS);
 
     //- Mad Max
     CMD4(CCC_Float, "r2_gloss_factor", &ps_r2_gloss_factor, .0f, 10.f);
+    // Ported from Monolith xrRender_console.cpp:1343, same range.
+    CMD4(CCC_Float, "r2_gloss_min", &ps_r2_gloss_min, .001f, 1.0f);
 //- Mad Max
 
 #ifdef DEBUG
@@ -795,6 +1579,9 @@ void xrRender_initconsole() {
     //	CMD3(CCC_Mask,		"r2_sun_shafts",				&ps_r2_ls_flags,
     //R2FLAG_SUN_SHAFTS);
     CMD3(CCC_Token, "r2_sun_shafts", &ps_r_sun_shafts, qsun_shafts_token);
+    CMD3(CCC_Token, "r2_sunshafts_mode", &ps_sunshafts_mode, sunshafts_mode_token);
+    CMD4(CCC_Float, "r2_ss_sunshafts_length", &ps_r2_ss_sunshafts_length, .2f, 1.5f);
+    CMD4(CCC_Float, "r2_ss_sunshafts_radius", &ps_r2_ss_sunshafts_radius, .5f, 2.f);
     CMD3(CCC_SSAO_Mode, "r2_ssao_mode", &ps_r_ssao_mode, qssao_mode_token);
     CMD3(CCC_Token, "r2_ssao", &ps_r_ssao, qssao_token);
     CMD3(CCC_Mask, "r2_ssao_blur", &ps_r2_ls_flags_ext, R2FLAGEXT_SSAO_BLUR); // Need restart
@@ -850,6 +1637,37 @@ void xrRender_initconsole() {
 
     //	CMD3(CCC_Mask,		"r2_sun_ignore_portals",		&ps_r2_ls_flags,
     //R2FLAG_SUN_IGNORE_PORTALS);
+
+    // Screen Space Shaders commands are registered by xrEngine, next to their definitions. This one
+    // lives here because it has to re-init the sun cascades.
+    CMD4(CCC_ssfx_cascades, "ssfx_shadow_cascades", &ps_ssfx_shadow_cascades,
+         Fvector3().set(1.0f, 1.0f, 1.0f), Fvector3().set(300, 300, 300));
+
+    // Screen Space Shaders: the settings-page controls whose variables live in this module. What
+    // these commands are, and the rest of them, is in xrEngine\xr_ioc_cmd.cpp.
+
+    // --- shadows - ssfx_shadows_mcm.script
+#if RENDER == R_R4
+    CMD4(CCC_Float, "ssfx_ui_shw_lod_quality", &ps_r2_ls_squality, 0.5f, 3.0f); // lod_quality
+#else
+    // The other renderers: it writes r2_ls_squality, so the game's range of that, as above.
+    CMD4(CCC_Float, "ssfx_ui_shw_lod_quality", &ps_r2_ls_squality, 0.5f, 1.0f); // lod_quality
+#endif
+
+    // --- shw_cascades - ssfx_shadow_cascades_mcm.script
+    // size_1 ( range limited: ssfx_shadow_cascades.script:47-51 )
+    CMD4(CCC_ssfx_ui_cascade, "ssfx_ui_cas_size_1", &ps_ssfx_shadow_cascades.x, 10.0f, 30.0f);
+    // size_2 ( range limited: ssfx_shadow_cascades.script:53-57 )
+    CMD4(CCC_ssfx_ui_cascade, "ssfx_ui_cas_size_2", &ps_ssfx_shadow_cascades.y, 40.0f, 110.0f);
+    // size_3 ( range limited: ssfx_shadow_cascades.script:59-63 )
+    CMD4(CCC_ssfx_ui_cascade, "ssfx_ui_cas_size_3", &ps_ssfx_shadow_cascades.z, 120.0f, 300.0f);
+
+    // --- ssfx_wet_surf - ssfx_wetness_mcm.script
+    // cover_res ( list ids run through 'pow(2, X + 6)' )
+    CMD3(CCC_ssfx_ui_list_i, "ssfx_ui_wet_cover_res", &ps_r3_dyn_wet_surf_sm_res,
+         tok_wet_cover_res);
+    // cover_distance
+    CMD4(CCC_Float, "ssfx_ui_wet_cover_distance", &ps_r3_dyn_wet_surf_far, 30.0f, 100.0f);
 }
 
 void xrRender_apply_tf() {

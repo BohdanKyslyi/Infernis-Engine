@@ -23,6 +23,9 @@
 #include "../xrengine/defines.h"
 #include "../xrcdb/xr_area.h"
 #include "../xrcore/fs_internal.h"
+// Written by Ivan Danko, 2026-12-12: step 1.5 (b) - the task system for "ph_mt_islands 1" ( CPHWorld::Step )
+// Створено (Ivan Danko, 2026-12-12): крок 1.5 (b) - система задач для "ph_mt_islands 1" ( CPHWorld::Step )
+#include "../xrCore/xrTasks.h"
 #ifdef DEBUG
 //				void DBG_ObjAfterPhDataUpdate	( CPHObject *obj );
 //				void DBG_ObjBeforePhDataUpdate	( CPHObject *obj );
@@ -261,6 +264,75 @@ Device.Statistic->TEST0.End			();
 }
 
 //////////////////////////////////////////////////////////////////////////////
+#ifndef DEBUG
+// Written by Ivan Danko, 2026-12-12: step 1.5 (b) - "ph_mt_islands 1" ( console_vars.h, default 0 ) steps the
+// active islands of one physics step on the task system ( xrCore\xrTasks.h ), not one by one on the main thread.
+// Safe ( the audit: phys_15_b_notes.md ): an island steps only its own bodies, joints, feedbacks and spaces; the ODE
+// step keeps its buffers on the stack and its random order per thread; no callback runs in it; no other thread
+// touches the physics during the frame update. The main thread lists the active islands ( a merged island is not
+// active: it steps with its master ), the heaviest first ( bodies + joints ), cuts the list into about 2 pieces a
+// task slot ( a heavy island alone, the light ones together ), runs the pieces and waits for all of them. False:
+// nothing stepped ( the switch is 0, no workers, fewer than 2 active islands ) - the old loop runs. Monolith MT
+// steps the islands one by one here. Not in DEBUG builds: their per-object checks stay in the old loop.
+// Створено (Ivan Danko, 2026-12-12): крок 1.5 (b) - "ph_mt_islands 1" ( console_vars.h, типово 0 ) обчислює
+// активні острови одного кроку фізики на системі задач ( xrCore\xrTasks.h ), а не по черзі в основному потоці.
+// Безпечно ( аудит: phys_15_b_notes.md ): острів змінює лише свої тіла, з'єднання, зворотні зв'язки і простори;
+// крок ODE тримає буфери на стеку, а випадковий порядок - окремо в кожному потоці; зворотних викликів у ньому
+// немає; інші потоки не торкаються фізики під час оновлення кадру. Основний потік складає список активних островів
+// ( злитий острів не активний: він обчислюється зі своїм головним ), найважчі першими ( тіла + з'єднання ), ріже
+// список приблизно на 2 частини на слот задач ( важкий острів окремо, легкі разом ), запускає частини і чекає на
+// всі. False: нічого не обчислено ( перемикач 0, немає робочих потоків, менш ніж 2 активні острови ) - працює
+// старий цикл. Monolith MT тут обчислює острови по черзі. Не в DEBUG-збірках: їхні перевірки кожного об'єкта
+// лишаються в старому циклі.
+// Edited by Ivan Danko, 2026-12-12: the default is 1 now ( console_vars.cpp; the A / B runs 86-89 ); "default 0"
+// and "типово 0" above are the first version's text
+// Змінено (Ivan Danko, 2026-12-12): типово тепер 1 ( console_vars.cpp; A / B прогони 86-89 ); "default 0" і
+// "типово 0" вище - текст першої версії
+namespace {
+struct ph_mt_island {
+    CPHIsland* island;
+    int cost;
+};
+xr_vector<ph_mt_island> ph_mt_list;
+xr_vector<u32> ph_mt_piece_end;
+
+bool ph_mt_islands_step(PH_OBJECT_STORAGE& objects) {
+    if (!ph_console::ph_mt_islands || xrTasks::Slots() < 2)
+        return false;
+    ph_mt_list.clear();
+    int total = 0;
+    for (PH_OBJECT_I i = objects.begin(); objects.end() != i; ++i) {
+        CPHIsland& island = (*i)->Island();
+        if (!island.IsActive())
+            continue;
+        ph_mt_list.push_back({&island, island.nb + island.nj + 1});
+        total += ph_mt_list.back().cost;
+    }
+    if (ph_mt_list.size() < 2)
+        return false;
+    std::sort(ph_mt_list.begin(), ph_mt_list.end(),
+              [](const ph_mt_island& a, const ph_mt_island& b) { return a.cost > b.cost; });
+    const int piece_cost = std::max(total / int(2 * xrTasks::Slots()), 1);
+    ph_mt_piece_end.clear();
+    int cost = 0;
+    for (u32 k = 0; k < u32(ph_mt_list.size()); ++k) {
+        cost += ph_mt_list[k].cost;
+        if (cost >= piece_cost) {
+            ph_mt_piece_end.push_back(k + 1);
+            cost = 0;
+        }
+    }
+    if (cost)
+        ph_mt_piece_end.push_back(u32(ph_mt_list.size()));
+    xrTasks::ParallelFor(u32(ph_mt_piece_end.size()), 1, [](u32 begin, u32 end) {
+        for (u32 p = begin; p < end; ++p)
+            for (u32 k = p ? ph_mt_piece_end[p - 1] : 0; k < ph_mt_piece_end[p]; ++k)
+                ph_mt_list[k].island->Step(fixed_step);
+    });
+    return true;
+}
+} // namespace
+#endif
 // static dReal frame_time=0.f;
 static u32 start_time = 0;
 void CPHWorld::Step() {
@@ -346,6 +418,15 @@ void CPHWorld::Step() {
     m_update_callback->update_step();
     //	m_commander						->update();
     //////////////////////////////////////////////////////////////////////
+#ifndef DEBUG
+    // Written by Ivan Danko, 2026-12-12: step 1.5 (b) - "ph_mt_islands 1": the active islands on the task system
+    // ( ph_mt_islands_step above ). The loop below is the body of this "if": the old path, as it was, when the switch
+    // is 0, with no workers or with fewer than 2 active islands ( the frozen world of a death or an activation )
+    // Створено (Ivan Danko, 2026-12-12): крок 1.5 (b) - "ph_mt_islands 1": активні острови на системі задач
+    // ( ph_mt_islands_step вище ). Цикл нижче - тіло цього "if": старий шлях, як був, коли перемикач 0, без робочих
+    // потоків або з менш ніж 2 активними островами ( заморожений світ смерті чи активації )
+    if (!ph_mt_islands_step(m_objects))
+#endif
     for (i_object = m_objects.begin(); m_objects.end() != i_object;) {
         CPHObject* obj = (*i_object);
         ++i_object;

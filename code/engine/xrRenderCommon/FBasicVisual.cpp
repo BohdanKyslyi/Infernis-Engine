@@ -5,12 +5,21 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#include <cstring>
+
 #ifndef _EDITOR
 #include "xrEngine/render.h"
 #endif // #ifndef _EDITOR
 
 #include "fbasicvisual.h"
 #include "xrEngine/fmesh.h"
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-10: Crowd F-2 - a particle effect loaded from a model file notes its shader
+// ( r4_ps_smap_capable_note, ParticleEffect.cpp; dxRender_Visual::Load below )
+// Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефект частинок, завантажений з файлу моделі, позначає свій шейдер
+// ( r4_ps_smap_capable_note, ParticleEffect.cpp; dxRender_Visual::Load нижче )
+void r4_ps_smap_capable_note(Shader* sh);
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -58,8 +67,39 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32) {
         string256 fnT, fnS;
         data->r_stringZ(fnT, sizeof(fnT));
         data->r_stringZ(fnS, sizeof(fnS));
+#ifndef _EDITOR
+        const auto texture_is = [&](LPCSTR name) { return _stricmp(fnT, name) == 0; };
+        if (texture_is("wpn\\wpn_gauss_condition")) {
+            hudDisplayLayer = HudDisplayLayer::Indicators;
+            xr_strcpy(fnS, "models\\gauss_display_condition");
+        } else if (texture_is("wpn\\wpn_gauss_mui")) {
+            hudDisplayLayer = HudDisplayLayer::Indicators;
+            xr_strcpy(fnS, "models\\gauss_display_atlas");
+        } else if (texture_is("wpn\\wpn_gauss_digits") ||
+                   texture_is("wpn\\wpn_gauss_digits_points")) {
+            hudDisplayLayer = HudDisplayLayer::Indicators;
+            xr_strcpy(fnS, "models\\gauss_display_detail");
+        } else if (_stricmp(fnS, "models\\energy_gauss") == 0 ||
+                   texture_is("wpn\\wpn_gauss_energy")) {
+            hudDisplayLayer = HudDisplayLayer::Indicators;
+            xr_strcpy(fnS, "models\\energy_gauss");
+        } else if (std::strstr(N, "wpn_gauss") && _stricmp(fnS, "models\\compscreen") == 0) {
+            hudDisplayLayer = HudDisplayLayer::Background;
+#if RENDER != R_R1
+            xr_strcpy(fnS, "models\\gauss_display_background");
+#endif
+        }
+#endif
         shader.create(fnS, fnT);
     }
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-10: Crowd F-2 - a particle effect of a model file got its shader above
+    // ( r4_ps_smap_capable_note, ParticleEffect.cpp; the effects of the particle library: CParticleEffect::Compile )
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-2 - ефект частинок з файлу моделі отримав свій шейдер вище
+    // ( r4_ps_smap_capable_note, ParticleEffect.cpp; ефекти бібліотеки частинок: CParticleEffect::Compile )
+    if (Type == MT_PARTICLE_EFFECT)
+        r4_ps_smap_capable_note(shader._get());
+#endif
 
 // desc
 #ifdef _EDITOR
@@ -72,6 +112,7 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32) {
 void dxRender_Visual::Copy(dxRender_Visual* pFrom) {
     PCOPY(Type);
     PCOPY(shader);
+    PCOPY(hudDisplayLayer);
     PCOPY(vis);
 #ifdef _EDITOR
     PCOPY(desc);

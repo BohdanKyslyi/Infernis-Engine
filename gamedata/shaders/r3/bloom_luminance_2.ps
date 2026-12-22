@@ -1,0 +1,212 @@
+// Written by Ivan Danko, 2026-12-03: the Enhanced Shaders tonemap with a console switch ( decided
+// 2026-12-02 ). Screen Space Shaders on / off ( ssfx_enable ): with SSS on the DX11 renderer defines
+// IE_SSFX_ENABLED and the first half is compiled - the game's own pass ( this file of the Call of
+// Pripyat base set, xray_infernis\Shaders_Vanilla_Call of Pripyat\shaders\r3, unchanged but for the switch at the
+// top of main( ) ) with the Enhanced Shaders pass beside it ( main_es ), which runs when
+// ssfx_es_tonemap.x = 1 ( the console command ssfx_es_tonemap, see common_functions.h ); with SSS off,
+// and on DX10, the game's own pass after #else, byte for byte.
+// Створено (Ivan Danko, 2026-12-03): тонмапінг Enhanced Shaders з перемикачем у консолі ( рішення
+// 2026-12-02 ). Screen Space Shaders увімкнено / вимкнено ( ssfx_enable ): з SSS рендер DX11 визначає
+// IE_SSFX_ENABLED і компілюється перша половина - власний прохід гри ( цей файл базового набору Call of
+// Pripyat, xray_infernis\Shaders_Vanilla_Call of Pripyat\shaders\r3, без змін, крім перемикача на початку
+// main( ) ) і поруч прохід Enhanced Shaders ( main_es ), який працює, коли ssfx_es_tonemap.x = 1
+// ( консольна команда ssfx_es_tonemap, див. common_functions.h ); без SSS і на DX10 - власний прохід
+// гри після #else, байт у байт.
+#ifdef IE_SSFX_ENABLED
+#include "common.h"
+
+struct 	v2p
+{
+  float4 tc0: 		TEXCOORD0;	// Central
+  float4 tc1: 		TEXCOORD1;	// -1,+1
+  float4 tc2: 		TEXCOORD2;	// -2,+2
+  float4 tc3: 		TEXCOORD3;	// -3,+3
+  float4 tc4: 		TEXCOORD4;	// -4,+4
+  float4 tc5: 		TEXCOORD5;	// -5,+5
+  float4 tc6: 		TEXCOORD6;	// -6,+6
+  float4 tc7: 		TEXCOORD7;	// -7,+7
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////
+//	perform 4x4 bilinear, 8x8p, the step (B)
+//	b):	64x64p	=> 8x8p
+float	sample	(float2	tc)	
+{
+//	float4	data = tex2D(s_image,tc);
+	float4	data = s_image.Sample( smp_rtlinear, tc );
+	return 	dot( data, 1.h/4.h );	// sum components
+}
+
+// Ported by Ivan Danko, 2026-12-03, from Enhanced Shaders ( its Monolith copy,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\bloom_luminance_2.ps; its files name no author ): its
+// sample( ) and main( ), unchanged except the names ( sample_es, main_es, no SV_Target: main( ) below
+// calls it ). main_es reads the 16 taps around their centre with the vertical step scaled by the
+// aspect ratio ( screen_res ); the rest is the game's pass.
+// Перенесення з Enhanced Shaders ( копія Monolith,
+// xray_monolith\Enhanced Shaders_monolith\shaders\r3\bloom_luminance_2.ps; у його файлах автора не вказано ) -
+// Ivan Danko, 2026-12-03: його sample( ) і main( ) без змін, крім назв ( sample_es, main_es, без
+// SV_Target: його викликає main( ) нижче ). main_es читає 16 вибірок навколо їхнього центру з
+// вертикальним кроком, помноженим на співвідношення сторін ( screen_res ); решта - як у проході гри.
+float	sample_es	(float2	tc)	
+{
+	float4	data = s_image.Sample( smp_rtlinear, tc );
+	return 	dot( data, 1.h/4.h );	// sum components
+}
+
+float4 main_es( p_filter I )
+{
+    
+	float4 ratio = float2( 1/screen_res.x,1/screen_res.y).xyxy;   
+	
+    ratio.x = 1;  
+    //ratio.y = 1.77;  
+    //ratio.y = 0.5625;  
+    ratio.y = screen_res.x/screen_res.y;  
+	//ratio.xyzw = ratio.xyxy;
+	ratio.xyzw = ratio.xyyx; 
+	
+	float4	UVavg	= (I.Tex0+I.Tex1+I.Tex2+I.Tex3+I.Tex4+I.Tex5+I.Tex6+I.Tex7)/8;
+	
+	//adjust for aspect ratio
+	I.Tex0 = UVavg + ((I.Tex0 - UVavg) * ratio);
+	I.Tex1 = UVavg + ((I.Tex1 - UVavg) * ratio);
+	I.Tex2 = UVavg + ((I.Tex2 - UVavg) * ratio);
+	I.Tex3 = UVavg + ((I.Tex3 - UVavg) * ratio);
+	I.Tex4 = UVavg + ((I.Tex4 - UVavg) * ratio);
+	I.Tex5 = UVavg + ((I.Tex5 - UVavg) * ratio);
+	I.Tex6 = UVavg + ((I.Tex6 - UVavg) * ratio);
+	I.Tex7 = UVavg + ((I.Tex7 - UVavg) * ratio);
+	
+	// sample
+	float4 	accum0;
+		accum0.x =	sample_es(I.Tex0);
+		accum0.y = 	sample_es(I.Tex1);
+		accum0.z = 	sample_es(I.Tex2);
+		accum0.w =	sample_es(I.Tex3);
+	float4 	accum1;
+		accum1.x =	sample_es(I.Tex4);
+		accum1.y = 	sample_es(I.Tex5);
+		accum1.z = 	sample_es(I.Tex6);
+		accum1.w =	sample_es(I.Tex7);
+	float4 	accum2;
+		accum2.x =	sample_es(I.Tex0.wz);
+		accum2.y = 	sample_es(I.Tex1.wz);
+		accum2.z = 	sample_es(I.Tex2.wz);
+		accum2.w =	sample_es(I.Tex3.wz);
+	float4 	accum3;
+		accum3.x =	sample_es(I.Tex4.wz);
+		accum3.y = 	sample_es(I.Tex5.wz);
+		accum3.z = 	sample_es(I.Tex6.wz);
+		accum3.w =	sample_es(I.Tex7.wz);
+
+	// perform accumulation
+	float4	final;
+		final.x	= dot(accum0,1.h/4.h);
+		final.y	= dot(accum1,1.h/4.h);
+		final.z	= dot(accum2,1.h/4.h);
+		final.w	= dot(accum3,1.h/4.h);
+
+	// OK
+	return 	final;
+}
+
+float4 main( p_filter I ) : SV_Target
+{
+	// Edited by Ivan Danko, 2026-12-03: the Enhanced Shaders pass ( main_es above ) when
+	// ssfx_es_tonemap.x = 1
+	// Змінено (Ivan Danko, 2026-12-03): прохід Enhanced Shaders ( main_es вище ), коли
+	// ssfx_es_tonemap.x = 1
+	[branch] if (ssfx_es_tonemap.x > 0.5f)
+		return main_es(I);
+	// sample
+	float4 	accum0;
+		accum0.x =	sample(I.Tex0);
+		accum0.y = 	sample(I.Tex1);
+		accum0.z = 	sample(I.Tex2);
+		accum0.w =	sample(I.Tex3);
+	float4 	accum1;
+		accum1.x =	sample(I.Tex4);
+		accum1.y = 	sample(I.Tex5);
+		accum1.z = 	sample(I.Tex6);
+		accum1.w =	sample(I.Tex7);
+	float4 	accum2;
+		accum2.x =	sample(I.Tex0.wz);
+		accum2.y = 	sample(I.Tex1.wz);
+		accum2.z = 	sample(I.Tex2.wz);
+		accum2.w =	sample(I.Tex3.wz);
+	float4 	accum3;
+		accum3.x =	sample(I.Tex4.wz);
+		accum3.y = 	sample(I.Tex5.wz);
+		accum3.z = 	sample(I.Tex6.wz);
+		accum3.w =	sample(I.Tex7.wz);
+
+	// perform accumulation
+	float4	final;
+		final.x	= dot(accum0,1.h/4.h);
+		final.y	= dot(accum1,1.h/4.h);
+		final.z	= dot(accum2,1.h/4.h);
+		final.w	= dot(accum3,1.h/4.h);
+
+	// OK
+	return 	final;
+}
+#else
+#include "common.h"
+
+struct 	v2p
+{
+  float4 tc0: 		TEXCOORD0;	// Central
+  float4 tc1: 		TEXCOORD1;	// -1,+1
+  float4 tc2: 		TEXCOORD2;	// -2,+2
+  float4 tc3: 		TEXCOORD3;	// -3,+3
+  float4 tc4: 		TEXCOORD4;	// -4,+4
+  float4 tc5: 		TEXCOORD5;	// -5,+5
+  float4 tc6: 		TEXCOORD6;	// -6,+6
+  float4 tc7: 		TEXCOORD7;	// -7,+7
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////
+//	perform 4x4 bilinear, 8x8p, the step (B)
+//	b):	64x64p	=> 8x8p
+float	sample	(float2	tc)	
+{
+//	float4	data = tex2D(s_image,tc);
+	float4	data = s_image.Sample( smp_rtlinear, tc );
+	return 	dot( data, 1.h/4.h );	// sum components
+}
+
+float4 main( p_filter I ) : SV_Target
+{
+	// sample
+	float4 	accum0;
+		accum0.x =	sample(I.Tex0);
+		accum0.y = 	sample(I.Tex1);
+		accum0.z = 	sample(I.Tex2);
+		accum0.w =	sample(I.Tex3);
+	float4 	accum1;
+		accum1.x =	sample(I.Tex4);
+		accum1.y = 	sample(I.Tex5);
+		accum1.z = 	sample(I.Tex6);
+		accum1.w =	sample(I.Tex7);
+	float4 	accum2;
+		accum2.x =	sample(I.Tex0.wz);
+		accum2.y = 	sample(I.Tex1.wz);
+		accum2.z = 	sample(I.Tex2.wz);
+		accum2.w =	sample(I.Tex3.wz);
+	float4 	accum3;
+		accum3.x =	sample(I.Tex4.wz);
+		accum3.y = 	sample(I.Tex5.wz);
+		accum3.z = 	sample(I.Tex6.wz);
+		accum3.w =	sample(I.Tex7.wz);
+
+	// perform accumulation
+	float4	final;
+		final.x	= dot(accum0,1.h/4.h);
+		final.y	= dot(accum1,1.h/4.h);
+		final.z	= dot(accum2,1.h/4.h);
+		final.w	= dot(accum3,1.h/4.h);
+
+	// OK
+	return 	final;
+}
+#endif

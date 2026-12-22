@@ -42,4 +42,7 @@ public:
     virtual void net_Relcase(CScriptGameObject* object);
     static void net_Relcase_static(CScriptBinderObject* script_binder_object,
                                    CScriptGameObject* object);
+    // Written by Ivan Danko, 2026-12-11: the death-freeze fix - the same choice luabind makes before the call
+    // Створено (Ivan Danko, 2026-12-11): виправлення фризу смерті - той самий вибір, що luabind робить перед викликом
+    virtual bool net_Relcase_in_lua();
 };

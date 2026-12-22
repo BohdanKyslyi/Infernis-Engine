@@ -1,0 +1,51 @@
+// Written by Ivan Danko, 2026-12-09: the GPU plan, design V1 ( "r__vol_depth_cut"; engine xrRenderPC_R4
+// r4_rendertarget_phase_ssfx.cpp ssfx_volumetric_depth_fill, blender_ssfx.cpp CBlender_ssfx_volumetric_blur
+// element 4 ). The 1/8 depth of the cut of the lamps' volumetric light. accum_volumetric.ps adds exactly 0 for a
+// slice point behind the scene ( _depth < Postc.z, Postc.z = z * m_P._33 + m_P._43, z = the point's view depth ).
+// The point of a 1/8 pixel reads s_position at its screen position, which falls on texel edges ( 8 i + 4 ), so it
+// can get any of 2 x 2 texels: the largest depth of them is taken. The depth written is the hardware depth of the
+// view depth zt a little beyond that compare ( + 1 cm, + 8 steps of the 24 bit depth ); the volumetric draws drop
+// ( LESSEQUAL ) only points beyond zt - points that add 0. Sky, or a depth that is not a number, in a texel = 1 =
+// no cut. With MSAA the engine does not use this shader ( 1 = no cut ).
+// Створено (Ivan Danko, 2026-12-09): план GPU, схема V1 ( "r__vol_depth_cut"; рушій xrRenderPC_R4
+// r4_rendertarget_phase_ssfx.cpp ssfx_volumetric_depth_fill, blender_ssfx.cpp CBlender_ssfx_volumetric_blur
+// елемент 4 ). Глибина 1/8 зрізу об'ємного світла ламп. accum_volumetric.ps додає рівно 0 для точки зрізу за
+// сценою ( _depth < Postc.z, Postc.z = z * m_P._33 + m_P._43, z = глибина точки у виді ). Точка пікселя 1/8 читає
+// s_position у своєму місці на екрані, яке припадає на межі текселів ( 8 i + 4 ), тож може отримати будь-який з
+// 2 x 2 текселів: береться найбільша з їхніх глибин. Записується апаратна глибина глибини виду zt трохи далі за
+// це порівняння ( + 1 см, + 8 кроків 24-бітної глибини ); проходи об'ємного світла відкидають ( LESSEQUAL ) лише
+// точки далі за zt - точки, що додають 0. Небо, або глибина, що не є числом, у текселі = 1 = без зрізу. З MSAA
+// рушій цей шейдер не використовує ( 1 = без зрізу ).
+
+#include "common.h"
+
+uniform float4 vol_depth_setup; // xy = the 1/8 viewport size, z = m_P._33, w = m_P._43
+
+float main ( p_screen I ) : SV_Depth
+{
+#ifdef USE_MSAA
+	return 1.0f;
+#else
+	float2 tc = I.hpos.xy / vol_depth_setup.xy;
+	uint pw, ph;
+	s_position.GetDimensions(pw, ph);
+	int2 t0 = int2(floor(tc * float2(pw, ph) - 0.5f));
+
+	float zmax = 0.0f;
+	bool sky = false;
+	[unroll] for (int y = 0; y < 2; y++)
+	{
+		[unroll] for (int x = 0; x < 2; x++)
+		{
+			float z = s_position.Load(int3(t0 + int2(x, y), 0)).z;
+			sky = sky || !(z > SKY_EPS);
+			zmax = max(zmax, z);
+		}
+	}
+	if (sky)
+		return 1.0f;
+
+	float zt = (zmax - vol_depth_setup.w) / vol_depth_setup.z + 0.01f;
+	return saturate(vol_depth_setup.z + vol_depth_setup.w / zt + 8.0f / 16777216.0f);
+#endif
+}

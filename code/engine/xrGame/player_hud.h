@@ -4,6 +4,7 @@
 #include "xrRender/Kinematics.h"
 #include "xrRender/KinematicsAnimated.h"
 #include "actor_defs.h"
+#include "player_hud_backpack.h"
 
 class player_hud;
 class CActorLegsController;
@@ -26,7 +27,7 @@ struct player_hud_motion {
 struct player_hud_motion_container {
     xr_vector<player_hud_motion> m_anims;
     player_hud_motion* find_motion(const shared_str& name);
-    void load(IKinematicsAnimated* model, const shared_str& sect);
+    void load(IKinematicsAnimated* model, const shared_str& sect, bool show_only = false);
 };
 
 struct hud_item_measures {
@@ -51,17 +52,27 @@ struct hud_item_measures {
 
     Fvector m_hands_attach[2]; // pos,rot
 
-    void load(const shared_str& sect_name, IKinematics* K);
+    void load(const shared_str& sect_name, IKinematics* K, const shared_str& pose_section = {});
+};
+
+struct HudInertionParams {
+    Fvector pitch_offsets{-0.017f, -0.012f, -0.02f};
+    float origin_offset = 0.05f;
+    float speed = 5.f;
+
+    void Load(LPCSTR section, LPCSTR prefix, LPCSTR suffix = "", bool allow_negative = false);
 };
 
 struct attachable_hud_item {
     player_hud* m_parent;
     CHudItem* m_parent_hud_item;
     bool m_controller_owned;
+    bool m_controller_show_only = false;
     // Keep the opposite hand on its current motion when a controller-owned
     // HUD item is animated alongside another attached item.
     bool m_preserve_other_hand;
     shared_str m_sect_name;
+    shared_str m_controller_pose_section;
     IKinematics* m_model;
     u16 m_attach_place_idx;
     // Optional per-section override of the global hud_fov from user.ltx.
@@ -69,6 +80,11 @@ struct attachable_hud_item {
     float m_hud_fov;
     // Absolute HUD projection FOV in degrees. Takes priority over m_hud_fov.
     float m_hud_fov_degrees;
+    float m_hud_fov_factor = 1.f;
+    bool m_hud_inertion = true;
+    HudInertionParams m_hip_inertion;
+    HudInertionParams m_aim_inertion;
+    HudInertionParams m_grenade_inertion;
     // Optional per-section override of [hud_extensions] viewport_near.
     // Zero means that the global engine_external.ltx value must be used.
     float m_viewport_near;
@@ -120,7 +136,8 @@ public:
     player_hud();
     ~player_hud();
 
-    attachable_hud_item* attach_controller_item(const shared_str& hud_section);
+    attachable_hud_item* attach_controller_item(const shared_str& hud_section,
+        const shared_str& pose_section = {}, bool show_only = false);
     void detach_controller_item();
 
     void load(const shared_str& model_name);
@@ -137,7 +154,7 @@ public:
     bool render_item_ui_query();
     u32 anim_play(u16 part, const MotionID& M, BOOL bMixIn, const CMotionDef*& md, float speed,
                   bool preserve_other_hand = false);
-    bool can_attach_controller_item(const shared_str& hud_section);
+    bool can_attach_controller_item(const shared_str& hud_section, bool show_only = false);
     bool has_hud_motion(const shared_str& hud_section, const shared_str& motion_name);
     bool has_controller_motion(const shared_str& motion_name);
     u32 play_controller_motion(const shared_str& motion_name, BOOL bMixIn = TRUE,
@@ -147,7 +164,7 @@ public:
                                    const Fvector& orientation);
     const shared_str& section_name() const { return m_sect_name; }
 
-    attachable_hud_item* create_hud_item(const shared_str& sect);
+    attachable_hud_item* create_hud_item(const shared_str& sect, bool show_only = false);
 
     void attach_item(CHudItem* item);
     bool allow_activation(CHudItem* item);
@@ -166,6 +183,7 @@ public:
 private:
     attachable_hud_item* m_controller_item;
     CActorLegsController* m_legs_controller;
+    CBackpackHudVisual m_backpack_hands;
 
     void UpdateHudProjection();
     void ApplyControllerHandTransform(const Fmatrix& controller_trans);
@@ -198,6 +216,26 @@ private:
     float m_default_viewport_near;
     bool m_viewport_near_override_active;
     attachable_hud_item* m_viewport_near_source;
+
+    // Written by Ivan Danko, 2026-12-10: Crowd F-1 ( plan step 3c, the FPS with many NPC ) - the HUD motion lengths
+    // of the sections without an item in m_pool ( an NPC's weapon; motion_length_light, player_hud.cpp ): per section,
+    // per asked alias - the MotionID found on the hands model m_model and the alias's speed, parsed as
+    // player_hud_motion_container::load parses them. Emptied when the hands change ( load ).
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-1 ( крок 3в плану, FPS з багатьма NPC ) - довжини рухів HUD для
+    // секцій без предмета в m_pool ( зброя NPC; motion_length_light, player_hud.cpp ): на секцію, на кожен запитаний
+    // псевдонім - MotionID, знайдений на моделі рук m_model, і швидкість псевдоніма, розібрані так, як їх розбирає
+    // player_hud_motion_container::load. Спорожнюються, коли змінюються руки ( load ).
+    struct hud_motion_length {
+        shared_str anim;        // the alias ( anm_* )
+        MotionID mid;           // the first motion found ( base, base1 .. base8 ); not valid: no such alias
+        float anim_speed = 1.f; // player_hud_motion::m_anim_speed
+    };
+    struct hud_motion_lengths {
+        shared_str sect;                      // the HUD section ( CHudItem::HudSection )
+        xr_vector<hud_motion_length> motions; // its aliases asked so far
+    };
+    xr_vector<hud_motion_lengths> m_motion_lengths;
+    u32 motion_length_light(const shared_str& anim_name, const shared_str& hud_name, const CMotionDef*& md);
 };
 
 extern player_hud* g_player_hud;

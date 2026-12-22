@@ -674,9 +674,19 @@ void dx103DFluidRenderer::Draw(const dx103DFluidData& FluidData) {
     RImplementation.rmNormal();
 
     // pRTWidthVar->SetFloat((float)g_Width);
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h ): the fluids
+    // are drawn before the upscaler
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h ): р≥дини малюютьс€
+    // до апскейлера
+    RCache.set_c(strRTWidth, (float)r4_scale_w());
+    // pRTHeightVar->SetFloat((float)g_Height);
+    RCache.set_c(strRTHeight, (float)r4_scale_h());
+#else
     RCache.set_c(strRTWidth, (float)Device.dwWidth);
     // pRTHeightVar->SetFloat((float)g_Height);
     RCache.set_c(strRTHeight, (float)Device.dwHeight);
+#endif
 
     RCache.set_c(strDiffuseLight, LightData.m_vLightIntencity.x, LightData.m_vLightIntencity.y,
                  LightData.m_vLightIntencity.z, 1.0f);
@@ -710,9 +720,19 @@ void dx103DFluidRenderer::ComputeRayData() {
     // m_pD3DDevice->RSSetViewports(1,&rtViewport);
     RImplementation.rmNormal();
     // pRTWidthVar->SetFloat((float)g_Width);
+#if RENDER == R_R4
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h ): the fluids
+    // are drawn before the upscaler
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h ): р≥дини малюютьс€
+    // до апскейлера
+    RCache.set_c(strRTWidth, (float)r4_scale_w());
+    // pRTHeightVar->SetFloat((float)g_Height);
+    RCache.set_c(strRTHeight, (float)r4_scale_h());
+#else
     RCache.set_c(strRTWidth, (float)Device.dwWidth);
     // pRTHeightVar->SetFloat((float)g_Height);
     RCache.set_c(strRTHeight, (float)Device.dwHeight);
+#endif
 
     // Render volume back faces
     // We output xyz=(0,-1,0) and w=min(sceneDepth, boxDepth)

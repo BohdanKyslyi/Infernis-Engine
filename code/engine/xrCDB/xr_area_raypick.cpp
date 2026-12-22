@@ -158,6 +158,79 @@ BOOL CObjectSpace::_RayPick(const Fvector& start, const Fvector& dir, float rang
     return (R.element >= 0);
 }
 
+// Screen Space Shaders: Monolith xr_area_raypick.cpp:126-134 and 145-205 - RayPick with a list of
+// objects to skip, for the script class ray_pick ( xrGame raypick.cpp ). The donor sends the
+// one-object RayPick above through this one too; here that one stays as it is, and this copy of it
+// differs from it in the skip test only.
+BOOL CObjectSpace::RayPick(const Fvector& start, const Fvector& dir, float range, rq_target tgt,
+                           rq_result& R, xr_vector<CObject*>& ignore_objects) {
+    std::lock_guard<decltype(Lock)> lock(Lock);
+    BOOL _res = _RayPick(start, dir, range, tgt, R, ignore_objects);
+    r_spatial.clear();
+    return _res;
+}
+BOOL CObjectSpace::_RayPick(const Fvector& start, const Fvector& dir, float range, rq_target tgt,
+                            rq_result& R, xr_vector<CObject*>& ignore_objects) {
+    r_temp.r_clear();
+    R.O = 0;
+    R.range = range;
+    R.element = -1;
+    // static test
+    if (tgt & rqtStatic) {
+        xrc.ray_options(CDB::OPT_ONLYNEAREST | CDB::OPT_CULL);
+        xrc.ray_query(&Static, start, dir, range);
+        if (xrc.r_count())
+            R.set_if_less(xrc.r_begin());
+    }
+    // dynamic test
+    if (tgt & rqtDyn) {
+        collide::ray_defs Q(start, dir, R.range, CDB::OPT_ONLYNEAREST | CDB::OPT_CULL, tgt);
+        // traverse object database
+        u32 d_flags = STYPE_COLLIDEABLE | ((tgt & rqtObstacle) ? STYPE_OBSTACLE : 0) |
+                      ((tgt & rqtShape) ? STYPE_SHAPE : 0);
+        g_SpatialSpace->q_ray(r_spatial, 0, d_flags, start, dir, range);
+        // Determine visibility for dynamic part of scene
+        for (u32 o_it = 0; o_it < r_spatial.size(); o_it++) {
+            ISpatial* spatial = r_spatial[o_it];
+            CObject* collidable = spatial->dcast_CObject();
+            if (0 == collidable)
+                continue;
+
+            // demonized: support for multiple objects
+            bool ignore = false;
+            for (const auto& it : ignore_objects) {
+                if (collidable == it) {
+                    ignore = true;
+                    break;
+                }
+            }
+            if (ignore)
+                continue;
+
+            ECollisionFormType tp = collidable->collidable.model->Type();
+            if (((tgt & (rqtObject | rqtObstacle)) && (tp == cftObject)) ||
+                ((tgt & rqtShape) && (tp == cftShape))) {
+                u32 C = D3DCOLOR_XRGB(64, 64, 64);
+                Q.range = R.range;
+                if (collidable->collidable.model->_RayQuery(Q, r_temp)) {
+                    C = D3DCOLOR_XRGB(128, 128, 196);
+                    R.set_if_less(r_temp.r_begin());
+                }
+#ifdef DEBUG
+                if (bDebug()) {
+                    Fsphere S;
+                    S.P = spatial->spatial.sphere.P;
+                    S.R = spatial->spatial.sphere.R;
+                    (*m_pRender)->dbgAddSphere(S, C);
+                    // dbg_S.push_back (std::make_pair(S,C));
+                }
+#endif
+            }
+        }
+    }
+    return (R.element >= 0);
+}
+
 //--------------------------------------------------------------------------------
 // RayQuery
 //--------------------------------------------------------------------------------
@@ -165,13 +238,40 @@ BOOL CObjectSpace::RayQuery(collide::rq_results& dest, const collide::ray_defs& 
                             collide::rq_callback* CB, LPVOID user_data, collide::test_callback* tb,
                             CObject* ignore_object) {
     std::lock_guard<decltype(Lock)> lock(Lock);
-    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object);
+    // Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - the members are the scratch, under the lock
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - члени - це робоча пам'ять, під замком
+    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, xrc, r_temp, r_spatial);
     r_spatial.clear();
     return (_res);
 }
+// Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - RayQuery without the lock, on the caller's own scratch.
+// Several threads may run it at once ( the AI vision's tasks, xrEngine\Feel_Vision.cpp ), because: the static model
+// is only read and each caller has its own collider ( xrCDB_ray.cpp COLLIDER::ray_query keeps its results in the
+// collider ); the walk of the spatial tree holds the tree's own lock ( ISpatial_q_ray.cpp ISpatial_DB::q_ray ); a
+// skeleton's ray test holds the skeleton's lock ( xrEngine\xr_collide_form.cpp CCF_Skeleton::_RayQuery ); a shape's
+// ray test only reads. The callbacks must be safe on any thread.
+// Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - RayQuery без замка, з власною робочою пам'яттю того,
+// хто викликає. Кілька потоків можуть виконувати її одночасно ( задачі зору ШІ, xrEngine\Feel_Vision.cpp ), бо:
+// статичну модель лише читають, і кожен має власний колайдер ( xrCDB_ray.cpp COLLIDER::ray_query тримає результати в
+// колайдері ); обхід просторового дерева тримає власний замок дерева ( ISpatial_q_ray.cpp ISpatial_DB::q_ray );
+// перевірка скелета тримає замок скелета ( xrEngine\xr_collide_form.cpp CCF_Skeleton::_RayQuery ); перевірка форми
+// лише читає. Зворотні виклики мають бути безпечні в будь-якому потоці.
+BOOL CObjectSpace::RayQueryNoLock(ray_scratch& scratch, collide::rq_results& dest, const collide::ray_defs& R,
+                                  collide::rq_callback* CB, LPVOID user_data, collide::test_callback* tb,
+                                  CObject* ignore_object) {
+    BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, scratch.xrc, scratch.r_temp,
+                           scratch.r_spatial);
+    scratch.r_spatial.clear();
+    return (_res);
+}
+// Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - xrc, r_temp, r_spatial below are the caller's scratch
+// ( the parameters hide the members of the same names; the body is as before )
+// Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - xrc, r_temp, r_spatial нижче - робоча пам'ять того,
+// хто викликає ( параметри ховають члени з тими самими іменами; тіло як раніше )
 BOOL CObjectSpace::_RayQuery2(collide::rq_results& r_dest, const collide::ray_defs& R,
                               collide::rq_callback* CB, LPVOID user_data,
-                              collide::test_callback* tb, CObject* ignore_object) {
+                              collide::test_callback* tb, CObject* ignore_object, xrXRC& xrc,
+                              collide::rq_results& r_temp, xr_vector<ISpatial*>& r_spatial) {
     // initialize query
     r_dest.r_clear();
     r_temp.r_clear();

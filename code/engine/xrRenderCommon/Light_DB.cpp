@@ -5,6 +5,21 @@
 #include "xrEngine/environment.h"
 #include "xrLC_Light/R_light.h"
 #include "light_db.h"
+#if RENDER == R_R4
+#include <algorithm>
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut - its switches ( xrRender_console.cpp ) and its counters for
+// the log line "* Shot shadows" ( r2_R_lights.cpp r4_lamp_kind_print; the main view only )
+// Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - його перемикачі ( xrRender_console.cpp ) і лічильники
+// для рядка журналу "* Shot shadows" ( r2_R_lights.cpp r4_lamp_kind_print; лише основний вигляд )
+extern int ps_r__shot_shadow_cut;
+extern int ps_r__shot_shadow_near;
+u32 r4_shot_seen = 0; // shadowed weapon shot lights met / світла пострілів з тінню
+u32 r4_shot_kept = 0; // of them: kept the shadow / з них: тінь лишилась
+u32 r4_shot_lost = 0; // of them: drawn without the shadow / з них: без тіні
+// Written by Ivan Danko, 2026-12-11: fixes 1 + 2 ( review ) / виправлення 1 + 2 ( перевірка )
+u32 r4_shot_faded = 0; // of the cut: faded out, not drawn / зі зрізаних: згаслі, не малюються
+u32 r4_shot_late = 0;  // added after the lamps, as before / додані після ламп, як раніше
+#endif
 
 void CLight_DB::Load(IReader* fs) {
     sun_original = nullptr;
@@ -140,8 +155,10 @@ void CLight_DB::add_light(light* L) {
 
 #if (RENDER == R_R2) || (RENDER == R_R3) || (RENDER == R_R4)
 void CLight_DB::add_light(light* L) {
-    if (Device.dwFrame == L->frame_render) return;
-    L->frame_render = Device.dwFrame;
+    // Track the source light, including shadowed points exported as six faces.
+    u32& frame_render = Device.scopeLensPass ? L->frame_scope_render : L->frame_render;
+    if (Device.dwFrame == frame_render) return;
+    frame_render = Device.dwFrame;
     
     if (RImplementation.o.noshadows)
         L->flags.bShadow = FALSE;
@@ -149,6 +166,32 @@ void CLight_DB::add_light(light* L) {
     if (L->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS))
         return;
         
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut ( "r__shot_shadow_cut" 1 ) - a shadowed weapon shot light
+    // of the main view waits for shot_cut_end ( r4_R_render.cpp, before the lamps' tests ): only the nearest ones
+    // keep the shadow. The 3D scope lens view keeps them all, as before.
+    // Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - світло пострілу з тінню в основному вигляді чекає на
+    // shot_cut_end ( r4_R_render.cpp, перед перевірками ламп ): тінь лишається лише найближчим. Вигляд 3D-прицілу
+    // лишає їх усі, як раніше.
+    if (L->r4_shot && L->flags.bShadow && !Device.scopeLensPass &&
+        (L->flags.type == IRender_Light::POINT || L->flags.type == IRender_Light::SPOT)) {
+        // Edited by Ivan Danko, 2026-12-11: fix 2 ( review ) - after shot_cut_end of this pass ( the transparent
+        // pass's walk finds a flash switched on during the deferred walk ) the light goes the old way: it is not
+        // drawn in this frame, as before
+        // Змінено (Ivan Danko, 2026-12-11): виправлення 2 ( перевірка ) - після shot_cut_end цього проходу ( обхід
+        // прозорого проходу знаходить спалах, увімкнений під час відкладеного обходу ) світло йде старим шляхом: у
+        // цьому кадрі воно не малюється, як і раніше
+        if (v_shot_closed) {
+            ++r4_shot_late;
+        } else {
+            ++r4_shot_seen;
+            if (ps_r__shot_shadow_cut) {
+                v_shot.push_back(L);
+                return;
+            }
+        }
+    }
+#endif
     L->export_(package);
 }
 #endif
@@ -200,4 +243,105 @@ void CLight_DB::Update() {
 
     // Clear selection
     package.clear();
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-11: the shot shadow cut - a new pass begins: a shadow still taken away ( a frame
+    // that did not reach the lamps ) comes back, the waiting list is emptied
+    // Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - починається новий прохід: ще забрана тінь ( кадр, що
+    // не дійшов до ламп ) повертається, список очікування порожніє
+    shot_cut_restore();
+    v_shot.clear();
+    v_shot_closed = false; // fix 2: a new pass / виправлення 2: новий прохід
+#endif
 }
+
+#if RENDER == R_R4
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut ( his "Да, делай" 2026-12-11 ~18:20; run 65: in the 40-NPC
+// fight the lamps cost up to 9.9 ms CPU + 14.8 ms GPU a frame ). Called once a pass before the package is read
+// ( r4_R_render.cpp ): the shadowed weapon shot lights of the main view, nearest to the camera first;
+// "r__shot_shadow_near" of them keep the shadow, the others are exported as lights without a shadow for this frame
+// ( no faces of a point light: no shadow maps, no volumetric light ). A light that kept the shadow in the last frame
+// ranks as if 20 % nearer: two flashes at about the same distance do not swap the shadow every frame.
+// Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів. Раз на прохід перед читанням пакета: світла пострілів з
+// тінню в основному вигляді, найближчі до камери першими; "r__shot_shadow_near" з них лишають тінь, інші йдуть як
+// світла без тіні на цей кадр ( без граней, карт тіней і об'ємного світла ). Світло, що мало тінь минулого кадру,
+// стоїть як на 20 % ближче: два спалахи на схожій відстані не міняються тінню кожен кадр.
+void CLight_DB::shot_cut_end() {
+    v_shot_closed = true; // fix 2: later shot lights of this pass go the old way / виправлення 2
+    if (v_shot.empty())
+        return;
+    static xr_vector<std::pair<float, light*>> rank;
+    rank.clear();
+    const Fvector& eye = Device.vCameraPosition;
+    for (light* L : v_shot) {
+        if (!L)
+            continue;
+        float d = eye.distance_to_sqr(L->position);
+        if (L->r4_shot_keep_frame + 1 == Device.dwFrame)
+            d *= 0.64f;
+        // Edited by Ivan Danko, 2026-12-11: fix 3 - a flash whose range no longer passes the shadow map's near plane
+        // ( r2_R_lights.cpp r4_lamp_no_reach: its shadow would be dropped ), or one the walk's test would now drop
+        // ( get_LOD, r4_R_render.cpp ): the weapon set its last-frame range after the test. It takes no shadow
+        // place: ranked last, it is cut or faded out, and the next flash keeps the shadow.
+        // Змінено (Ivan Danko, 2026-12-11): виправлення 3 - спалах, чий радіус уже не сягає ближньої площини карти
+        // тіні, або який перевірка обходу тепер прибрала б: зброя поставила радіус останнього кадру після
+        // перевірки. Він не займає місця з тінню: стоїть останнім, його зрізано або він згас, тінь має наступний.
+        if (L->range + EPS_S <= SMAP_near_plane || L->get_LOD() <= EPS_L)
+            d = flt_max;
+        rank.emplace_back(d, L);
+    }
+    std::sort(rank.begin(), rank.end(),
+              [](const std::pair<float, light*>& a, const std::pair<float, light*>& b) { return a.first < b.first; });
+    const size_t keep = size_t(std::max(ps_r__shot_shadow_near, 0));
+    for (size_t i = 0; i < rank.size(); ++i) {
+        light* L = rank[i].second;
+        if (i < keep) {
+            L->r4_shot_keep_frame = Device.dwFrame;
+            ++r4_shot_kept;
+        } else {
+            // Edited by Ivan Danko, 2026-12-11: fix 1 ( review ) - the fade the shadowed light had ( light.h
+            // r4_shot_lod ), taken while it still has the shadow; a light faded below EPS_L ( the limit of the walk's
+            // gate, r4_R_render.cpp render_main ) is not drawn: its faces gave almost no light before
+            // Змінено (Ivan Danko, 2026-12-11): виправлення 1 ( перевірка ) - згасання, яке мало світло з тінню
+            // ( light.h r4_shot_lod ), взяте, поки тінь ще є; світло, що згасло нижче EPS_L ( межа обходу,
+            // r4_R_render.cpp render_main ), не малюється: його грані раніше майже не світили
+            L->r4_shot_lod = L->flags.type == IRender_Light::POINT ? L->r4_shot_face_lod() : L->get_LOD();
+            L->flags.bShadow = FALSE;
+            L->r4_shot_cut = true;
+            v_shot_cut.push_back(L);
+            ++r4_shot_lost;
+            if (L->r4_shot_lod <= EPS_L) {
+                ++r4_shot_faded;
+                continue;
+            }
+        }
+        L->export_(package);
+    }
+    v_shot.clear();
+}
+
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut - after the lamps are drawn ( r4_R_render.cpp ) and at the
+// start of a pass ( Update ): the lights cut in this frame cast their shadow again ( a game call of set_shadow in
+// between wins: it clears r4_shot_cut, light.h )
+// Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - після малювання ламп і на початку проходу: світла,
+// зрізані в цьому кадрі, знову мають тінь ( виклик гри set_shadow між ними важить більше: він скидає r4_shot_cut )
+void CLight_DB::shot_cut_restore() {
+    for (light* L : v_shot_cut) {
+        if (L && L->r4_shot_cut) {
+            L->flags.bShadow = TRUE;
+            L->r4_shot_cut = false;
+        }
+    }
+    v_shot_cut.clear();
+}
+
+// Written by Ivan Danko, 2026-12-11: the shot shadow cut - a destroyed light leaves both lists ( light.cpp )
+// Створено (Ivan Danko, 2026-12-11): зріз тіней пострілів - знищене світло виходить з обох списків ( light.cpp )
+void CLight_DB::shot_cut_forget(light* L) {
+    for (light*& l : v_shot)
+        if (l == L)
+            l = nullptr;
+    for (light*& l : v_shot_cut)
+        if (l == L)
+            l = nullptr;
+}
+#endif

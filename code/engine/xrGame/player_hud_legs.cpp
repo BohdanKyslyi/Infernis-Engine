@@ -48,7 +48,8 @@ bool ReadLegsBool(const shared_str& player_hud_section, LPCSTR line, bool defaul
 } // namespace
 
 CActorLegsController::CActorLegsController()
-    : m_model(NULL), m_forward_offset(DEFAULT_LEGS_FORWARD_OFFSET), m_vertical_offset(0.f),
+    : m_backpack_visual("legs_visual", false), m_model(NULL),
+      m_forward_offset(DEFAULT_LEGS_FORWARD_OFFSET), m_vertical_offset(0.f),
       m_attach_to_camera(true),
       m_reported_skeleton_mismatch(false) {
     m_transform.identity();
@@ -57,6 +58,7 @@ CActorLegsController::CActorLegsController()
 CActorLegsController::~CActorLegsController() { DestroyModel(); }
 
 void CActorLegsController::DestroyModel() {
+    m_backpack_visual.Clear();
     if (m_model) {
         IRenderVisual* visual = m_model->dcast_RenderVisual();
         ::Render->model_Delete(visual);
@@ -241,5 +243,6 @@ void CActorLegsController::Render() {
     ::Render->set_HUD(FALSE);
     ::Render->set_Transform(&m_transform);
     ::Render->add_Visual(m_model->dcast_RenderVisual());
+    m_backpack_visual.Render(actor, m_model, m_transform);
     ::Render->set_HUD(was_hud);
 }

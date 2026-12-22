@@ -6,6 +6,7 @@ class CActor;
 class CInventoryItem;
 class CParticlesObject;
 class CCustomMonster;
+class CWeapon;
 class CWeaponKnife;
 class CTorch;
 
@@ -22,6 +23,9 @@ public:
     // Delays the real ownership event until a left-hand HUD animation reaches
     // its configured action_timing. The active weapon stays attached.
     bool StartPickup(CInventoryItem* item);
+    // Keep automatically equipped pickup items in the ruck until the pickup
+    // HUD has detached. The request also covers a delayed ownership event.
+    bool IsPickupEquipmentPending(const CInventoryItem* item, u16 slot_id) const;
     // Cleans the accumulated screen raindrops at the configured point of an
     // optional left-hand HUD animation. The active weapon stays attached.
     bool StartRainWipe();
@@ -37,6 +41,10 @@ public:
     // One-shot controller-owned HUD animation used by equipment dressing.
     // Only anm_show/snd_show are played; anm_idle and anm_hide are ignored.
     bool StartHudAnimationOnce(const shared_str& hud_section);
+    bool StartMonsterHitReaction(LPCSTR animation_group);
+    bool StartSelfExtinguish();
+    bool IsSelfExtinguishing() const;
+    bool IsHealing() const;
     void RequestHudAnimationHide();
     bool IsHudAnimationActive() const;
     bool IsHudAnimationIdle() const;
@@ -53,7 +61,11 @@ public:
     void Finish();
 
     bool IsActive() const { return m_active; }
-    bool IsBusy() const { return m_active || m_deferred_hud_animation_section.size(); }
+    bool HasWeaponHudAction() const;
+    bool IsBusy() const {
+        return m_active || m_deferred_hud_animation_section.size() ||
+               m_pickup_equipment_id != u16(-1);
+    }
     bool IsWeaponLocked() const { return m_active; }
     bool IsMovementLocked() const { return m_active && m_block_movement; }
 
@@ -74,6 +86,7 @@ private:
         eHudAnimationNone,
         eHudAnimationShow,
         eHudAnimationIdle,
+        eHudAnimationBlowout,
         eHudAnimationHide,
     };
 
@@ -81,7 +94,7 @@ private:
     void ApplyPendingOutfitHudRefresh();
 
     bool StartHudAnimationInternal(const shared_str& hud_section,
-                                   bool allow_inventory, bool one_shot);
+                                   bool allow_inventory, bool one_shot, bool show_only = false);
     bool CanQueueAfterHudHide() const;
 
     bool ResolveConsumableAnimation(CInventoryItem* item, shared_str& item_section,
@@ -98,9 +111,15 @@ private:
     void BeginHudAnimationIdle();
     void BeginHudAnimationHide();
     void UpdateHudAnimation();
+    bool IsHudBlowoutActive() const;
+    void BeginHudBlowout();
+    bool m_hud_blowout_played = false;
+    bool m_hud_show_only = false;
+    float m_burn_restore_rate = 0.f;
     void UpdateMutantLootAnimation();
     void UpdateQuickKnifeAnimation();
     void UpdatePickupAnimation();
+    void UpdatePickupEquipment();
     void UpdateRainWipeAnimation();
     void UpdateEquipmentToggleAnimation();
 
@@ -113,6 +132,9 @@ private:
     bool ApplyPickupEffect();
     bool ApplyRainWipeEffect();
     bool ApplyEquipmentToggleEffect();
+    CWeapon* EquipmentToggleWeapon() const;
+    void BeginWeaponEquipmentToggle();
+    void StopWeaponEquipmentToggle();
     bool CanStartLeftHandAnimation();
     void RestoreLeftHandDetector(u16 detector_id, bool restore_detector);
     void PrepareLeftHandDetector();
@@ -129,7 +151,7 @@ private:
     void StopPPEffect();
 
     void LoadAnimSound();
-    void PlayHudAnimationSound(LPCSTR sound_line);
+    void PlayHudAnimationSound(LPCSTR sound_line, LPCSTR section = nullptr);
     void PlayAnimSound();
     void StopAnimSound();
     void DestroyAnimSound();
@@ -172,7 +194,15 @@ private:
     u16 m_mutant_loot_target_id;
     u16 m_quick_knife_id;
     u16 m_pickup_target_id;
+    // These fields survive Reset(): ownership can arrive after Finish() or
+    // Cancel(). Only UpdatePickupEquipment() consumes the pending placement.
+    u16 m_pickup_equipment_id = u16(-1);
+    u16 m_pickup_equipment_slot = u16(-1);
+    u32 m_pickup_equipment_request_time = 0;
     u16 m_equipment_toggle_target_id;
+    u16 m_equipment_toggle_weapon_id = u16(-1);
+    shared_str m_equipment_toggle_weapon_motion;
+    bool m_equipment_toggle_donor_item = false;
     bool m_equipment_toggle_night_vision;
     bool m_equipment_toggle_state;
     u16 m_left_hand_detector_id;

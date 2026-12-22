@@ -41,11 +41,22 @@ private:
                   collide::ray_cache* cache, CObject* ignore_object);
     BOOL _RayPick(const Fvector& start, const Fvector& dir, float range, collide::rq_target tgt,
                   collide::rq_result& R, CObject* ignore_object);
+    // Screen Space Shaders: Monolith xr_area.h:47-48 - the same with a list of objects to skip
+    // ( the script class ray_pick, xrGame raypick.cpp )
+    BOOL _RayPick(const Fvector& start, const Fvector& dir, float range, collide::rq_target tgt,
+                  collide::rq_result& R, xr_vector<CObject*>& ignore_objects);
     BOOL _RayQuery(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb,
                    LPVOID user_data, collide::test_callback* tb, CObject* ignore_object);
+    // Edited by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - the scratch it works on comes from the caller: the
+    // members under the lock ( RayQuery ), a caller's own without it ( RayQueryNoLock ). The parameters keep the
+    // members' names, so its body is as before
+    // Змінено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - робочу пам'ять, з якою вона працює, дає той, хто
+    // викликає: члени під замком ( RayQuery ), власну без нього ( RayQueryNoLock ). Параметри мають імена членів,
+    // тож її тіло як раніше
     BOOL _RayQuery2(collide::rq_results& dest, const collide::ray_defs& rq,
                     collide::rq_callback* cb, LPVOID user_data, collide::test_callback* tb,
-                    CObject* ignore_object);
+                    CObject* ignore_object, xrXRC& xrc, collide::rq_results& r_temp,
+                    xr_vector<ISpatial*>& r_spatial);
     BOOL _RayQuery3(collide::rq_results& dest, const collide::ray_defs& rq,
                     collide::rq_callback* cb, LPVOID user_data, collide::test_callback* tb,
                     CObject* ignore_object);
@@ -66,11 +77,28 @@ public:
     // Game raypick (nearest) - returns object and addititional params
     BOOL RayPick(const Fvector& start, const Fvector& dir, float range, collide::rq_target tgt,
                  collide::rq_result& R, CObject* ignore_object);
+    // Screen Space Shaders: Monolith xr_area.h:70-71 - the same with a list of objects to skip
+    BOOL RayPick(const Fvector& start, const Fvector& dir, float range, collide::rq_target tgt,
+                 collide::rq_result& R, xr_vector<CObject*>& ignore_objects);
 
     // General collision query
     BOOL RayQuery(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb,
                   LPVOID user_data, collide::test_callback* tb, CObject* ignore_object);
     BOOL RayQuery(collide::rq_results& dest, ICollisionForm* target, const collide::ray_defs& rq);
+    // Written by Ivan Danko, 2026-12-11: step 1.2 "ai_mt_vision" - RayQuery without the lock, on a scratch of the
+    // caller's own: several threads may run it at once ( the AI vision's tasks, xrEngine\Feel_Vision.cpp ). The
+    // callbacks must be safe on any thread ( xr_area_raypick.cpp )
+    // Створено (Ivan Danko, 2026-12-11): крок 1.2 "ai_mt_vision" - RayQuery без замка, з власною робочою пам'яттю
+    // того, хто викликає: кілька потоків можуть виконувати її одночасно ( задачі зору ШІ, xrEngine\Feel_Vision.cpp ).
+    // Зворотні виклики мають бути безпечні в будь-якому потоці ( xr_area_raypick.cpp )
+    struct ray_scratch {
+        xrXRC xrc;
+        collide::rq_results r_temp;
+        xr_vector<ISpatial*> r_spatial;
+    };
+    BOOL RayQueryNoLock(ray_scratch& scratch, collide::rq_results& dest, const collide::ray_defs& rq,
+                        collide::rq_callback* cb, LPVOID user_data, collide::test_callback* tb,
+                        CObject* ignore_object);
 
     bool BoxQuery(Fvector const& box_center, Fvector const& box_z_axis, Fvector const& box_y_axis,
                   Fvector const& box_sizes, xr_vector<Fvector>* out_tris);

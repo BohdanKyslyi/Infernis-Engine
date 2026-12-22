@@ -15,16 +15,24 @@
 
 #include "xrRenderCommon/xrD3DDefs.h"
 
-#include "xrRenderCommon/HW.h"
-#include "xrRenderCommon/Shader.h"
-#include "xrRenderCommon/R_Backend.h"
-#include "xrRenderCommon/R_Backend_Runtime.h"
-
+// Edited by Ivan Danko, 2026-12-15: the render ids are set before the shared headers, as in R3 / R4 stdafx.h
+// ( was: after R_Backend_Runtime.h ). There "#if RENDER == R_R4" saw RENDER undefined ( 0 == 0 = true ), so this
+// renderer compiled the DX11-only code of sh_texture.h and R_Backend.h and failed. No stock line of the headers
+// read before this point tests RENDER or R_R1..R_R4.
+// Змінено (Ivan Danko, 2026-12-15): номери рендерів задаються до спільних заголовків, як у stdafx.h R3 / R4
+// ( було: після R_Backend_Runtime.h ). Там "#if RENDER == R_R4" бачив RENDER невизначеним ( 0 == 0 = так ), тож
+// цей рендер компілював код лише для DX11 з sh_texture.h і R_Backend.h і падав. Жоден штатний рядок заголовків,
+// прочитаних до цього місця, не перевіряє RENDER чи R_R1..R_R4.
 #define R_R1 1
 #define R_R2 2
 #define R_R3 3
 #define R_R4 4
 #define RENDER R_R1
+
+#include "xrRenderCommon/HW.h"
+#include "xrRenderCommon/Shader.h"
+#include "xrRenderCommon/R_Backend.h"
+#include "xrRenderCommon/R_Backend_Runtime.h"
 
 #include "xrRenderCommon/resourcemanager.h"
 

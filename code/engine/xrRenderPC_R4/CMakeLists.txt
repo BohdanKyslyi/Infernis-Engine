@@ -32,7 +32,11 @@ set(CORE_TARGET r4_rendertarget.h
                 r4_rendertarget_phase_scene.cpp
                 r4_rendertarget_phase_smap_D.cpp
                 r4_rendertarget_phase_smap_S.cpp
-                r4_rendertarget_phase_ssao.cpp)
+                r4_rendertarget_phase_ssao.cpp
+                r4_rendertarget_phase_ssfx.cpp
+                r4_rendertarget_phase_sunshafts.cpp
+                blender_ss_sunshafts.h
+                blender_ss_sunshafts.cpp)
 
 set(DETAILS ../xrRenderCommon/DetailManager.h
             ../xrRenderCommon/DetailModel.h
@@ -42,7 +46,11 @@ set(DETAILS ../xrRenderCommon/DetailManager.h
             ../xrRenderCommon/DetailManager_soft.cpp
             ../xrRenderCommon/DetailManager_VS.cpp
             ../xrRenderCommon/DetailModel.cpp
-            ../xrRenderDX10/dx10DetailManager_VS.cpp)
+            ../xrRenderDX10/dx10DetailManager_VS.cpp
+            # Written by Ivan Danko, 2026-12-07: the new grass system "grass on the GPU"
+            # Створено (Ivan Danko, 2026-12-07): нова система трави "трава на GPU"
+            r4_grass_gpu.cpp
+            r4_grass_gpu.h)
 
 set(KERNEL ../xrRenderDX10/DXCommonTypes.h
            stdafx.h
@@ -62,6 +70,9 @@ set(MODELS_VISUALS ../xrRenderDX10/3DFluid/dx103DFluidVolume.h
                    ../xrRenderCommon/ParticleEffect.h
                    ../xrRenderCommon/ParticleEffectDef.h
                    ../xrRenderCommon/ParticleGroup.h
+                   # Edited by Ivan Danko, 2026-11-17: FPS plan step 2 - the particle actions of Anomaly (Monolith), ported
+                   # Змінено (Ivan Danko, 2026-11-17): крок 2 плану FPS - дії частинок з Anomaly (Monolith), перенесено
+                   ../xrRenderCommon/ParticleEffectActions.h
                    ../xrRenderDX10/3DFluid/dx103DFluidVolume.cpp
                    ../xrRenderCommon/FLOD.cpp
                    ../xrRenderCommon/FProgressive.cpp
@@ -70,7 +81,10 @@ set(MODELS_VISUALS ../xrRenderDX10/3DFluid/dx103DFluidVolume.h
                    ../xrRenderCommon/FVisual.cpp
                    ../xrRenderCommon/ParticleEffect.cpp
                    ../xrRenderCommon/ParticleEffectDef.cpp
-                   ../xrRenderCommon/ParticleGroup.cpp)
+                   ../xrRenderCommon/ParticleGroup.cpp
+                   # Edited by Ivan Danko, 2026-11-17: FPS plan step 2 - the particle actions of Anomaly (Monolith), ported
+                   # Змінено (Ivan Danko, 2026-11-17): крок 2 плану FPS - дії частинок з Anomaly (Monolith), перенесено
+                   ../xrRenderCommon/ParticleEffectActions.cpp)
 
 set(INTERFASE_IMPLEMENTATIONS_WALLMARKARRAY ../xrRenderCommon/dxWallMarkArray.h
                                             ../xrRender/WallMarkArray.h
@@ -161,7 +175,12 @@ set(VISIBILITY_HOM_OCCLUSION ../xrRenderCommon/HOM.h
                              ../xrRenderCommon/occRasterizer.h
                              ../xrRenderCommon/HOM.cpp
                              ../xrRenderCommon/occRasterizer.cpp
-                             ../xrRenderCommon/occRasterizer_core.cpp)
+                             ../xrRenderCommon/occRasterizer_core.cpp
+                             # Written by Ivan Danko, 2026-12-09: culling stage 5, ruler 8d-2a - the finer CPU occlusion buffers
+                             # Створено (Ivan Danko, 2026-12-09): етап 5 відсікання, замір 8d-2a - дрібніші буфери затуляння CPU
+                             r4_occ_fine.h
+                             r4_occ_fine.cpp
+                             r4_occ_fine_ruler.cpp)
 
 set(MODELS ../xrRenderCommon/ModelPool.h
            ../xrRenderCommon/ModelPool.cpp)
@@ -327,6 +346,12 @@ set(CORE ../xrRenderCommon/PSLibrary.h
          ../xrRenderCommon/QueryHelper.h
          r2_types.h
          r4.h
+         # Edited by Ivan Danko, 2026-11-14: item 9 stage E point 4 - the shader build ahead on all cores
+         # Змінено (Ivan Danko, 2026-11-14): пункт 9 етап E пункт 4 - збирання шейдерів наперед на всіх ядрах
+         r4_shader_prebuild.h
+         # Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the render parts
+         # Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - частини рендеру
+         r4_frame_parts.h
          r4_R_sun_support.h
          ../xrRenderCommon/r__dsgraph_structure.h
          ../xrRenderCommon/r__dsgraph_types.h
@@ -342,6 +367,12 @@ set(CORE ../xrRenderCommon/PSLibrary.h
          r2_sector_detect.cpp
          r2_test_hw.cpp
          r4.cpp
+         # Edited by Ivan Danko, 2026-11-14: item 9 stage E point 4 - the shader build ahead on all cores
+         # Змінено (Ivan Danko, 2026-11-14): пункт 9 етап E пункт 4 - збирання шейдерів наперед на всіх ядрах
+         r4_shader_prebuild.cpp
+         # Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - the video memory ( DXGI 1.4 )
+         # Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - відеопам'ять ( DXGI 1.4 )
+         r4_vram_query.cpp
          r4_loader.cpp
          r4_R_rain.cpp
          r4_R_render.cpp
@@ -414,6 +445,7 @@ set(SHADING_TEMPLATES blender_bloom_build.h
                       blender_luminance.h
                       ../xrRenderCommon/Blender_Particle.h
                       blender_ssao.h
+                      blender_ssfx.h
                       dx11HDAOCSBlender.h
                       dx11MinMaxSMBlender.h
                       ../xrRenderCommon/uber_deffer.h
@@ -435,6 +467,7 @@ set(SHADING_TEMPLATES blender_bloom_build.h
                       blender_luminance.cpp
                       ../xrRenderCommon/Blender_Particle.cpp
                       blender_ssao.cpp
+                      blender_ssfx.cpp
                       dx11HDAOCSBlender.cpp
                       dx11MinMaxSMBlender.cpp
                       ../xrRenderCommon/uber_deffer.cpp)
@@ -495,12 +528,53 @@ source_group("Refactored\\Execution &amp; 3D\\Shaders\\Resources\\dx10_R_shader"
 source_group("Shading templates" FILES ${SHADING_TEMPLATES})
 source_group("Refactored\\Execution &amp; 3D\\Gamma" FILES ${REFACTORED_EXECUTION__AND__3D_GAMMA})
 
+# Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR 3.1.4 upscaler of AMD FidelityFX SDK
+# 1.1.4 (MIT): AMD's host code ( code/3rd-party/FidelityFX, byte-exact copies ) and our DX11 backend
+# and session for it ( r4_fsr3_dx11.*, r4_fsr3.*, the compiled shaders in r4_fsr3_dx11_shaders.h )
+# Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - апскейлер FSR 3.1.4 з AMD FidelityFX SDK 1.1.4
+# (MIT): код хоста AMD ( code/3rd-party/FidelityFX, точні копії ) і наш DX11-бекенд та сесія для нього
+# ( r4_fsr3_dx11.*, r4_fsr3.*, скомпільовані шейдери в r4_fsr3_dx11_shaders.h )
+set(FSR3 ../../3rd-party/FidelityFX/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp
+         ../../3rd-party/FidelityFX/src/shared/ffx_assert.cpp
+         ../../3rd-party/FidelityFX/src/shared/ffx_message.cpp
+         ../../3rd-party/FidelityFX/src/shared/ffx_object_management.cpp
+         r4_fsr3_dx11.cpp
+         r4_fsr3_dx11.h
+         r4_fsr3_dx11_shaders.h
+         r4_fsr3.cpp
+         r4_fsr3.h
+         # Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR frame hook-up ( with stdafx.h )
+         # Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - підключення FSR до кадру ( з stdafx.h )
+         r4_fsr3_frame.cpp
+         r4_fsr3_frame.h
+         # Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the two sizes of the frame ( with stdafx.h )
+         # Змінено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - два розміри кадру ( з stdafx.h )
+         r4_scale.cpp
+         r4_scale.h)
+source_group("FSR3" FILES ${FSR3})
+
 link_directories(${DXSDK_LIB_DIR})
 add_definitions(-DATIMGPUD_DLL -DXRRENDER_R4_EXPORTS -DUSE_DX11 -D_SECURE_SCL=0)
 
 # TODO: change precise to fast after msvc bug fix
 add_compile_options(/fp:precise /GR "/Yustdafx.h")
 set_source_files_properties(stdafx.cpp PROPERTIES COMPILE_FLAGS /Yc)
+# Edited by Ivan Danko, 2026-11-14: item 9 "full measurement" - DXGI 1.4 needs the Windows SDK
+# headers, the precompiled header has the old DirectX SDK ones
+# Змінено (Ivan Danko, 2026-11-14): пункт 9 "повний замір" - DXGI 1.4 потребує заголовків
+# Windows SDK, у попередньо скомпільованому заголовку - старі заголовки DirectX SDK
+set_source_files_properties(r4_vram_query.cpp PROPERTIES COMPILE_FLAGS /Y-)
+# Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - AMD's code and our FSR files do not include
+# the engine's precompiled header ( stdafx.h )
+# Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - код AMD і наші файли FSR не включають
+# попередньо скомпільований заголовок рушія ( stdafx.h )
+set_source_files_properties(../../3rd-party/FidelityFX/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp
+                            ../../3rd-party/FidelityFX/src/shared/ffx_assert.cpp
+                            ../../3rd-party/FidelityFX/src/shared/ffx_message.cpp
+                            ../../3rd-party/FidelityFX/src/shared/ffx_object_management.cpp
+                            r4_fsr3_dx11.cpp
+                            r4_fsr3.cpp
+                            PROPERTIES COMPILE_FLAGS /Y-)
 
 add_library(xrRender_R4 SHARED ${REFACTORED_EXECUTION__AND__3D_SHADERS_RESOURCES_DX10_R_SHADER}
                                ${DX9_TO_DX10_UTILS}
@@ -553,7 +627,16 @@ add_library(xrRender_R4 SHARED ${REFACTORED_EXECUTION__AND__3D_SHADERS_RESOURCES
                                ${REFACTORED_EXECUTION__AND__3D_VISUALS}
                                ${INTERFASE_IMPLEMENTATIONS_MSAARENDER}
                                ${REFACTORED_HW}
-                               ${SHADING_TEMPLATES_3DFLUID})
+                               ${SHADING_TEMPLATES_3DFLUID}
+                               # Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - the FSR3 files
+                               # Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - файли FSR3
+                               ${FSR3})
 target_include_directories(xrRender_R4 PUBLIC ${DXSDK_INCLUDE_DIR}
                                        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# Edited by Ivan Danko, 2026-12-02: FSR step, stage 1 - the AMD FidelityFX SDK headers
+# ( <FidelityFX/host/...>, <FidelityFX/gpu/...> ) and AMD's shared folder ( ffx_object_management.h )
+# Змінено (Ivan Danko, 2026-12-02): етап FSR, крок 1 - заголовки AMD FidelityFX SDK
+# ( <FidelityFX/host/...>, <FidelityFX/gpu/...> ) і спільна тека AMD ( ffx_object_management.h )
+target_include_directories(xrRender_R4 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../3rd-party/FidelityFX/include
+                                               ${CMAKE_CURRENT_SOURCE_DIR}/../../3rd-party/FidelityFX/src/shared)
 target_link_libraries(xrRender_R4 nvapi dxguid d3dx11 D3DCompiler d3d11 ${DXSDK_LIB_DIR}/dxgi.lib dxerr d3d10 d3dx9 xrEngine xrCPU_Pipe xrParticles)

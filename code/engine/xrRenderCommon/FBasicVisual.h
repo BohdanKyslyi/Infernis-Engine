@@ -54,6 +54,17 @@ public:
     u32 Type;          // visual's type
     vis_data vis;      // visibility-data
     ref_shader shader; // pipe state, shared
+    enum class HudDisplayLayer : u8 { None, Background, Indicators };
+    HudDisplayLayer hudDisplayLayer = HudDisplayLayer::None;
+#if RENDER == R_R4
+    // Written by Ivan Danko, 2026-12-06: the culling system, stage 1 ( "r__transparent_static",
+    // r__dsgraph_build.cpp r4_tp_branch ): does this branch of the level's static tree hold a mesh the transparent
+    // pass draws - 0 = not known yet, 1 = no, 2 = yes. Set once per level.
+    // Створено (Ivan Danko, 2026-12-06): система відсікання, етап 1 ( "r__transparent_static",
+    // r__dsgraph_build.cpp r4_tp_branch ): чи є в цій гілці статичного дерева рівня сітка, яку малює прохід
+    // прозорого - 0 = ще невідомо, 1 = ні, 2 = так. Задається один раз на рівень.
+    u8 r4_tp_mark = 0;
+#endif
 
     virtual void Render(float LOD){}; // LOD - Level Of Detail  [0..1], Ignored
     virtual void Load(const char* N, IReader* data, u32 dwFlags);

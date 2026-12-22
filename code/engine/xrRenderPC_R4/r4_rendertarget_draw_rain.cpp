@@ -6,8 +6,10 @@ void CRenderTarget::draw_rain(light& RainSetup) {
     // Common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);
@@ -61,7 +63,21 @@ void CRenderTarget::draw_rain(light& RainSetup) {
     }
 
     // recalculate d_Z, to perform depth-clipping
-    const float fRainFar = ps_r3_dyn_wet_surf_far;
+    //
+    // Monolith r4_rendertarget_draw_rain.cpp:61-65, unchanged. This plane is how far the wetness
+    // patch is allowed to draw. The vanilla value is the rain shadow map's own range
+    // ( r3_dynamic_wet_surfaces_far, 30 m by default ), but rain_patch_normal.ps only trusts that
+    // map inside the range and then assumes full exposure to the sky, fading in over the last 20 m
+    // ( line 150 ) and fading the whole effect out at 250 m ( line 162 ). Clipping at 30 m
+    // therefore removed exactly the region the shader treats as fully wet and left only the blend
+    // on screen: a dry bubble around the camera, a hard edge across the ground a few metres ahead
+    // of the actor, and no wet surfaces at all further out.
+    float fRainFar = 250;
+
+    // With SSS switched off ( ssfx_session_enable ) the game's own plane whatever the gloss
+    // method, Infernis r4_rendertarget_draw_rain.cpp:64: the rain shadow map's range.
+    if (ps_ssfx_gloss_method == 0 || !ssfx_session_enable)
+        fRainFar = ps_r3_dyn_wet_surf_far;
 
     Fvector center_pt;
     center_pt.mad(Device.vCameraPosition, Device.vCameraDirection, fRainFar);
@@ -188,7 +204,9 @@ void CRenderTarget::draw_rain(light& RainSetup) {
 
         // Make jitter texture
         Fvector2 j0, j1;
-        float scale_X = float(Device.dwWidth) / float(TEX_jitter);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float scale_X = float(r4_scale_w()) / float(TEX_jitter);
         // float	scale_Y				= float(Device.dwHeight)/ float(TEX_jitter);
         float offset = (.5f / float(TEX_jitter));
         j0.set(offset, offset);

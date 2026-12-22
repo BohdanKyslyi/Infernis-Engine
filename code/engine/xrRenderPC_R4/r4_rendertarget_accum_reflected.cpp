@@ -29,8 +29,10 @@ void CRenderTarget::accum_reflected(light* L) {
     // 2D texgen (texture adjustment matrix)
     Fmatrix m_Texgen;
     {
-        float _w = float(Device.dwWidth);
-        float _h = float(Device.dwHeight);
+        // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+        // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+        float _w = float(r4_scale_w());
+        float _h = float(r4_scale_h());
         float o_w = (.5f / _w);
         float o_h = (.5f / _h);
         Fmatrix m_TexelAdjust = { 0.5f, 0.0f, 0.0f, 0.0f, 0.0f,       -0.5f,      0.0f, 0.0f,

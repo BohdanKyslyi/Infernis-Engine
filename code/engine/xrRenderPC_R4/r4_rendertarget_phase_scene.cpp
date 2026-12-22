@@ -20,9 +20,11 @@ void CRenderTarget::phase_scene_prepare() {
          ((ps_r_sun_shafts > 0) && (fValue >= 0.0001)) || (ps_r_ssao > 0))) {
         //	TODO: DX10: Check if we need to set RT here.
         if (!RImplementation.o.dx10_msaa)
-            u_setrt(Device.dwWidth, Device.dwHeight, rt_Position->pRT, NULL, NULL, HW.pBaseZB);
+            // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+            // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+            u_setrt(r4_scale_w(), r4_scale_h(), rt_Position->pRT, NULL, NULL, HW.pBaseZB);
         else
-            u_setrt(Device.dwWidth, Device.dwHeight, rt_Position->pRT, NULL, NULL,
+            u_setrt(r4_scale_w(), r4_scale_h(), rt_Position->pRT, NULL, NULL,
                     rt_MSAADepth->pZRT);
 
         // CHK_DX	( HW.pDevice->Clear	( 0L, NULL,
@@ -61,6 +63,8 @@ void CRenderTarget::phase_scene_prepare() {
 
     //	Igor: for volumetric lights
     m_bHasActiveVolumetric = false;
+    // Screen Space Shaders: spot/omni volumetrics have their own buffer and their own flag
+    m_bHasActiveVolumetric_spot = false;
     //	Clear later if try to draw volumetric
 }
 
@@ -72,16 +76,17 @@ void CRenderTarget::phase_scene_begin() {
         pZB = rt_MSAADepth->pZRT;
 
     // Targets, use accumulator for temporary storage
+    // SSFX: the 4th RT ( slot 3 ) is the motion vectors buffer, NULL when the module is not installed
     if (!RImplementation.o.dx10_gbuffer_opt) {
         if (RImplementation.o.albedo_wo)
-            u_setrt(rt_Position, rt_Normal, rt_Accumulator, pZB);
+            u_setrt(rt_Position, rt_Normal, rt_Accumulator, rt_ssfx_motion_vectors, pZB);
         else
-            u_setrt(rt_Position, rt_Normal, rt_Color, pZB);
+            u_setrt(rt_Position, rt_Normal, rt_Color, rt_ssfx_motion_vectors, pZB);
     } else {
         if (RImplementation.o.albedo_wo)
-            u_setrt(rt_Position, rt_Accumulator, pZB);
+            u_setrt(rt_Position, rt_Accumulator, 0, rt_ssfx_motion_vectors, pZB);
         else
-            u_setrt(rt_Position, rt_Color, pZB);
+            u_setrt(rt_Position, rt_Color, 0, rt_ssfx_motion_vectors, pZB);
         // else								u_setrt		(rt_Position,	rt_Color,
         // rt_Normal,		pZB);
     }
@@ -109,6 +114,8 @@ void CRenderTarget::disable_aniso() {
 void CRenderTarget::phase_scene_end() {
     disable_aniso();
 
+    RCache.set_RT(NULL, 3); // Always reset the 4th RT ( Motion Vectors )
+
     if (!RImplementation.o.albedo_wo)
         return;
 
@@ -127,8 +134,10 @@ void CRenderTarget::phase_scene_end() {
     // common calc for quad-rendering
     u32 Offset;
     u32 C = color_rgba(255, 255, 255, 255);
-    float _w = float(Device.dwWidth);
-    float _h = float(Device.dwHeight);
+    // Edited by Ivan Danko, 2026-12-09: FSR step, stage 2 - the size of the frame phase ( r4_scale.h )
+    // «м≥нено (Ivan Danko, 2026-12-09): етап FSR, крок 2 - розм≥р фази кадру ( r4_scale.h )
+    float _w = float(r4_scale_w());
+    float _h = float(r4_scale_h());
     Fvector2 p0, p1;
     p0.set(.5f / _w, .5f / _h);
     p1.set((_w + .5f) / _w, (_h + .5f) / _h);

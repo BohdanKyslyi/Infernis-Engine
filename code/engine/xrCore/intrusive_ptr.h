@@ -8,6 +8,12 @@
 
 #pragma once
 
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - std::atomic
+// for intrusive_base_atomic below.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS - std::atomic
+// для intrusive_base_atomic нижче.
+#include <atomic>
+
 struct intrusive_base {
     intrusive_base() XR_NOEXCEPT : m_ref_count(0) {}
 
@@ -27,6 +33,41 @@ struct intrusive_base {
 
 private:
     std::size_t m_ref_count;
+};
+
+// Ported by Ivan Danko, 2026-12-05, from Monolith MT (author themrdemonized): FPS plan step 4b - the
+// donor's intrusive count with CounterPolicy::Atomic ( its xrCore\intrusive_ptr.h ref_count_storage: add
+// relaxed, subtract acq_rel, an acquire fence before the delete ) for objects that several threads
+// share: the particle manager's effects and action lists ( xrParticles\particle_manager.h ). Used as the
+// BaseType of intrusive_ptr below; intrusive_base above stays as it was for every other user.
+// Перенесення з Monolith MT (автор themrdemonized) - Ivan Danko, 2026-12-05: крок 4б плану FPS -
+// атомарний лічильник донора ( CounterPolicy::Atomic ) для об'єктів, якими користуються кілька
+// потоків: ефекти й списки дій менеджера частинок ( xrParticles\particle_manager.h ). Це BaseType для
+// intrusive_ptr нижче; intrusive_base вище лишається, як був, для всіх інших.
+struct intrusive_base_atomic {
+    intrusive_base_atomic() XR_NOEXCEPT : m_ref_count(0) {}
+
+    template <typename T>
+    void release(T* object) XR_NOEXCEPT {
+        try {
+            xr_delete(object);
+        } catch (...) {
+        }
+    }
+
+    void acquire() XR_NOEXCEPT { m_ref_count.fetch_add(1, std::memory_order_relaxed); }
+
+    bool release() XR_NOEXCEPT {
+        if (m_ref_count.fetch_sub(1, std::memory_order_acq_rel) != 1)
+            return false;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        return true;
+    }
+
+    bool released() const XR_NOEXCEPT { return m_ref_count.load(std::memory_order_relaxed) == 0; }
+
+private:
+    std::atomic<u32> m_ref_count;
 };
 
 template <typename ObjectType, typename BaseType = intrusive_base>

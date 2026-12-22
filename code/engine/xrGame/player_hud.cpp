@@ -1,8 +1,10 @@
 #include "stdafx.h"
+#include <cmath>
 #include "player_hud.h"
 #include "player_hud_legs.h"
 #include "HudItem.h"
 #include "Weapon.h"
+#include "ui/UIHudEditor.h"
 #include "ui_base.h"
 #include "actor.h"
 #include "physic_item.h"
@@ -137,7 +139,8 @@ player_hud_motion* player_hud_motion_container::find_motion(const shared_str& na
     return NULL;
 }
 
-void player_hud_motion_container::load(IKinematicsAnimated* model, const shared_str& sect) {
+void player_hud_motion_container::load(IKinematicsAnimated* model, const shared_str& sect,
+                                       bool show_only) {
     // MotionID is local to a concrete hands model. Outfit changes replace that
     // model, so cached IDs must be rebuilt instead of appended to the old set.
     m_anims.clear();
@@ -151,6 +154,8 @@ void player_hud_motion_container::load(IKinematicsAnimated* model, const shared_
     MotionID motion_ID;
 
     for (; _b != _e; ++_b) {
+        if (show_only && xr_strcmp(_b->first.c_str(), "anm_show") != 0)
+            continue;
         if (strstr(_b->first.c_str(), "anm_") == _b->first.c_str()) {
             const shared_str& anm = _b->second;
             m_anims.resize(m_anims.size() + 1);
@@ -207,6 +212,10 @@ void player_hud_motion_container::load(IKinematicsAnimated* model, const shared_
 #endif // #ifdef DEBUG
                 }
             }
+            if (show_only && pm->m_animations.empty()) {
+                m_anims.pop_back();
+                continue;
+            }
             R_ASSERT2(pm->m_animations.size(),
                       make_string("motion not found [%s]", pm->m_base_name.c_str()).c_str());
         }
@@ -251,7 +260,7 @@ void attachable_hud_item::update(bool bForce) {
     bool is_16x9 = UI().is_widescreen();
 
     if (!!m_measures.m_prop_flags.test(hud_item_measures::e_16x9_mode_now) != is_16x9)
-        m_measures.load(m_sect_name, m_model);
+        m_measures.load(m_sect_name, m_model, m_controller_pose_section);
 
     Fvector ypr = m_measures.m_item_attach[1];
     ypr.mul(PI / 180.f);
@@ -343,19 +352,21 @@ void attachable_hud_item::render_item_ui() {
     m_parent_hud_item->render_item_3d_ui();
 }
 
-void hud_item_measures::load(const shared_str& sect_name, IKinematics* K) {
+void hud_item_measures::load(const shared_str& sect_name, IKinematics* K,
+                             const shared_str& pose_section) {
+    const shared_str& pose = pose_section.size() ? pose_section : sect_name;
     bool is_16x9 = UI().is_widescreen();
     string64 _prefix;
     xr_sprintf(_prefix, "%s", is_16x9 ? "_16x9" : "");
     string128 val_name;
 
     strconcat(sizeof(val_name), val_name, "hands_position", _prefix);
-    m_hands_attach[0] = pSettings->r_fvector3(sect_name, val_name);
+    m_hands_attach[0] = pSettings->r_fvector3(pose, val_name);
     strconcat(sizeof(val_name), val_name, "hands_orientation", _prefix);
-    m_hands_attach[1] = pSettings->r_fvector3(sect_name, val_name);
+    m_hands_attach[1] = pSettings->r_fvector3(pose, val_name);
 
-    m_item_attach[0] = pSettings->r_fvector3(sect_name, "item_position");
-    m_item_attach[1] = pSettings->r_fvector3(sect_name, "item_orientation");
+    m_item_attach[0] = pSettings->r_fvector3(pose, "item_position");
+    m_item_attach[1] = pSettings->r_fvector3(pose, "item_orientation");
 
     shared_str bone_name;
     m_prop_flags.set(e_fire_point, pSettings->line_exist(sect_name, "fire_bone"));
@@ -417,6 +428,24 @@ attachable_hud_item::~attachable_hud_item() {
     m_model = NULL;
 }
 
+void HudInertionParams::Load(LPCSTR section, LPCSTR prefix, LPCSTR suffix, bool allow_negative) {
+    if (!section || !pSettings->section_exist(section))
+        return;
+
+    const auto read = [&](LPCSTR name, float fallback) {
+        string64 key;
+        xr_sprintf(key, "%s%s%s", prefix, name, suffix);
+        const float value = READ_IF_EXISTS(pSettings, r_float, section, key, fallback);
+        return std::isfinite(value) && (allow_negative || value >= 0.f) ? value : fallback;
+    };
+
+    pitch_offsets.x = read("pitch_offset_r", pitch_offsets.x);
+    pitch_offsets.y = read("pitch_offset_n", pitch_offsets.y);
+    pitch_offsets.z = read("pitch_offset_d", pitch_offsets.z);
+    origin_offset = read("origin_offset", origin_offset);
+    speed = read("speed", speed);
+}
+
 void attachable_hud_item::load(const shared_str& sect_name) {
     m_sect_name = sect_name;
 
@@ -425,6 +454,21 @@ void attachable_hud_item::load(const shared_str& sect_name) {
     m_hud_fov = 0.f;
     m_hud_fov_degrees = 0.f;
     m_viewport_near = 0.f;
+    m_hud_fov_factor = READ_IF_EXISTS(pSettings, r_float, sect_name, "hud_fov_factor", 1.f);
+    if (!(m_hud_fov_factor > EPS_S) || !std::isfinite(m_hud_fov_factor))
+        m_hud_fov_factor = 1.f;
+
+    m_hud_inertion = READ_IF_EXISTS(pSettings, r_bool, sect_name, "hud_inertion", true);
+    m_hip_inertion = HudInertionParams{};
+    m_hip_inertion.Load("gunslinger_base", "inertion_default_", "", true);
+    m_aim_inertion = m_hip_inertion;
+    // ADS defaults to zero camera-pitch compensation, even with partial LTX profiles.
+    m_aim_inertion.pitch_offsets.set(0.f, 0.f, 0.f);
+    m_aim_inertion.Load("gunslinger_base", "inertion_aim_default_", "", true);
+    m_grenade_inertion = m_aim_inertion;
+    m_hip_inertion.Load(sect_name.c_str(), "inertion_");
+    m_aim_inertion.Load(sect_name.c_str(), "inertion_aim_");
+    m_grenade_inertion.Load(sect_name.c_str(), "inertion_gl_");
 
     if (pSettings->line_exist(sect_name, "hud_fov")) {
         const float configured_hud_fov = pSettings->r_float(sect_name, "hud_fov");
@@ -470,7 +514,9 @@ void attachable_hud_item::load(const shared_str& sect_name) {
 
     // Visual
     const shared_str& visual_name = pSettings->r_string(sect_name, "item_visual");
+    ::Render->hud_loading = true;
     m_model = smart_cast<IKinematics*>(::Render->model_Create(visual_name.c_str()));
+    ::Render->hud_loading = false;
 
     m_attach_place_idx = pSettings->r_u16(sect_name, "attach_place_idx");
     m_measures.load(sect_name, m_model);
@@ -567,7 +613,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, BOOL bMixIn, co
     return ret;
 }
 
-player_hud::player_hud() {
+player_hud::player_hud() : m_backpack_hands("hands_visual", true) {
     m_model = NULL;
     m_attached_items[0] = NULL;
     m_attached_items[1] = NULL;
@@ -606,12 +652,14 @@ player_hud::~player_hud() {
     m_pool.clear();
 }
 
-attachable_hud_item* player_hud::attach_controller_item(const shared_str& hud_section) {
+attachable_hud_item* player_hud::attach_controller_item(const shared_str& hud_section,
+                                                        const shared_str& pose_section,
+                                                        bool show_only) {
     // На всякий случай удаляем предыдущий temporary HUD.
     if (m_controller_item)
         detach_controller_item();
 
-    attachable_hud_item* pi = create_hud_item(hud_section);
+    attachable_hud_item* pi = create_hud_item(hud_section, show_only);
 
     if (!pi)
         return NULL;
@@ -638,6 +686,9 @@ attachable_hud_item* player_hud::attach_controller_item(const shared_str& hud_se
 
     pi->m_parent_hud_item = NULL;
     pi->m_controller_owned = true;
+    pi->m_controller_pose_section = pose_section;
+    if (pose_section.size())
+        pi->m_measures.load(pi->m_sect_name, pi->m_model, pose_section);
 
     m_controller_item = pi;
     m_controller_motion.invalidate();
@@ -661,6 +712,10 @@ void player_hud::detach_controller_item() {
 
     m_controller_item->m_controller_owned = false;
     m_controller_item->m_parent_hud_item = NULL;
+    if (m_controller_item->m_controller_pose_section.size()) {
+        m_controller_item->m_controller_pose_section = nullptr;
+        m_controller_item->m_measures.load(m_controller_item->m_sect_name, m_controller_item->m_model);
+    }
 
     Msg("* ItemUse: detached HUD section [%s]", m_controller_item->m_sect_name.c_str());
 
@@ -679,6 +734,7 @@ void player_hud::load(const shared_str& player_hud_sect) {
     const bool restart_controller_idle =
         m_controller_item && m_controller_motion_alias == "anm_idle";
     bool b_reload = (m_model != NULL);
+    m_backpack_hands.InvalidateBoneMap();
     if (m_model) {
         IRenderVisual* v = m_model->dcast_RenderVisual();
         ::Render->model_Delete(v);
@@ -686,7 +742,9 @@ void player_hud::load(const shared_str& player_hud_sect) {
 
     m_sect_name = player_hud_sect;
     const shared_str& model_name = pSettings->r_string(player_hud_sect, "visual");
+    ::Render->hud_loading = true;
     m_model = smart_cast<IKinematicsAnimated*>(::Render->model_Create(model_name.c_str()));
+    ::Render->hud_loading = false;
     m_controller_motion.invalidate();
 
     if (pSettings->line_exist("hud_extensions", "hands_animations_path")) {
@@ -703,7 +761,13 @@ void player_hud::load(const shared_str& player_hud_sect) {
     // Rebind them before an attached weapon or a queued controller animation
     // is restarted on the newly selected outfit hands.
     for (attachable_hud_item* item : m_pool)
-        item->m_hand_motions.load(m_model, item->m_sect_name);
+        item->m_hand_motions.load(m_model, item->m_sect_name, item->m_controller_show_only);
+    // Written by Ivan Danko, 2026-12-10: Crowd F-1 - the light motion lengths hold MotionIDs of the old hands too
+    // ( m_motion_lengths, motion_length_light below ): emptied, found again on the new hands when asked
+    // Створено (Ivan Danko, 2026-12-10): Crowd F-1 - легкі довжини рухів теж тримають MotionID старих рук
+    // ( m_motion_lengths, motion_length_light нижче ): спорожнюються, знаходяться знову на нових руках, коли їх
+    // запитають
+    m_motion_lengths.clear();
 
     m_ancors.clear();
     CInifile::Sect& _sect = pSettings->r_section(player_hud_sect);
@@ -772,6 +836,8 @@ void player_hud::render_hud() {
     if (b_r0 || b_r1) {
         ::Render->set_Transform(&m_transform);
         ::Render->add_Visual(m_model->dcast_RenderVisual());
+        CActor* actor = g_pGameLevel ? smart_cast<CActor*>(Level().CurrentViewEntity()) : nullptr;
+        m_backpack_hands.Render(actor, m_model->dcast_PKinematics(), m_transform);
     }
 
     if (b_r0)
@@ -785,8 +851,109 @@ void player_hud::render_hud() {
 
 #include "../xrEngine/motion.h"
 
+// Written by Ivan Danko, 2026-12-10: Crowd F-1 ( plan step 3c, the FPS with many NPC ) - the length of a HUD motion
+// of a section without an item in m_pool ( motion_length below; an NPC's weapon: CHudItem::PlayHUDMotion_noCB ).
+// Before, create_hud_item made a whole HUD item for it: the section's HUD model loaded, every anm_* alias of the
+// section parsed and looked up on the hands. Now only the asked alias of the section: parsed as
+// player_hud_motion_container::load parses it ( the same asserts and messages, the same speed rules, the same
+// base, base1 .. base8 order on m_model ), kept in m_motion_lengths ( player_hud.h ). The same length, the same md,
+// 100 for an alias the section does not have, as before.
+// Створено (Ivan Danko, 2026-12-10): Crowd F-1 ( крок 3в плану, FPS з багатьма NPC ) - довжина руху HUD для секції
+// без предмета в m_pool ( motion_length нижче; зброя NPC: CHudItem::PlayHUDMotion_noCB ). Раніше create_hud_item
+// робив для неї цілий предмет HUD: завантажувалася модель HUD секції, кожен псевдонім anm_* секції розбирався й
+// шукався на руках. Тепер лише запитаний псевдонім секції: розбирається так, як його розбирає
+// player_hud_motion_container::load ( ті самі перевірки й повідомлення, ті самі правила швидкості, той самий
+// порядок base, base1 .. base8 на m_model ), зберігається в m_motion_lengths ( player_hud.h ). Та сама довжина,
+// той самий md, 100 для псевдоніма, якого секція не має, як раніше.
+u32 player_hud::motion_length_light(const shared_str& anim_name, const shared_str& hud_name,
+                                    const CMotionDef*& md) {
+    hud_motion_lengths* lengths = NULL;
+    for (hud_motion_lengths& s : m_motion_lengths)
+        if (s.sect == hud_name) {
+            lengths = &s;
+            break;
+        }
+    if (!lengths) {
+        m_motion_lengths.resize(m_motion_lengths.size() + 1);
+        lengths = &m_motion_lengths.back();
+        lengths->sect = hud_name;
+    }
+    const hud_motion_length* found = NULL;
+    for (const hud_motion_length& known : lengths->motions)
+        if (known.anim == anim_name) {
+            found = &known;
+            break;
+        }
+    if (!found) {
+        // player_hud_motion_container::load for this one alias
+        hud_motion_length entry;
+        entry.anim = anim_name;
+        CInifile::Sect& _sect = pSettings->r_section(hud_name);
+        for (auto _b = _sect.Data.cbegin(); _b != _sect.Data.cend(); ++_b) {
+            if (_b->first != anim_name || strstr(_b->first.c_str(), "anm_") != _b->first.c_str())
+                continue;
+            const shared_str& anm = _b->second;
+            const u32 item_count = _GetItemCount(anm.c_str());
+            R_ASSERT2(item_count >= 1 && item_count <= 3, anm.c_str());
+
+            string512 str_item;
+            _GetItem(anm.c_str(), 0, str_item);
+            const shared_str base_name = str_item;
+
+            if (item_count == 2) {
+                _GetItem(anm.c_str(), 1, str_item);
+
+                float configured_speed = 1.f;
+                if (ParseMotionSpeed(str_item, configured_speed))
+                    entry.anim_speed = ValidateMotionSpeed(configured_speed, hud_name.c_str(), _b->first.c_str());
+            } else if (item_count == 3) {
+                _GetItem(anm.c_str(), 1, str_item); // the additional name, read as load reads it
+
+                _GetItem(anm.c_str(), 2, str_item);
+                float configured_speed = 1.f;
+                R_ASSERT3(ParseMotionSpeed(str_item, configured_speed), "invalid HUD animation speed multiplier",
+                          anm.c_str());
+                entry.anim_speed = ValidateMotionSpeed(configured_speed, hud_name.c_str(), _b->first.c_str());
+            }
+
+            string512 buff;
+            for (u32 i = 0; i <= 8; ++i) {
+                if (i == 0)
+                    xr_strcpy(buff, base_name.c_str());
+                else
+                    xr_sprintf(buff, "%s%d", base_name.c_str(), i);
+                entry.mid = m_model->ID_Cycle_Safe(buff);
+                if (entry.mid.valid())
+                    break; // load keeps every one found; the length takes the first ( m_animations[0] )
+            }
+            R_ASSERT2(entry.mid.valid(), make_string("motion not found [%s]", base_name.c_str()).c_str());
+            break;
+        }
+        lengths->motions.push_back(entry);
+        found = &lengths->motions.back();
+    }
+    if (!found->mid.valid())
+        return 100; // ms TEMPORARY - the section has no such alias, as in motion_length below
+    const float speed = CalcMotionSpeed(anim_name) * found->anim_speed;
+    return motion_length(found->mid, md, speed);
+}
+
 u32 player_hud::motion_length(const shared_str& anim_name, const shared_str& hud_name,
                               const CMotionDef*& md) {
+    // Edited by Ivan Danko, 2026-12-10: Crowd F-1 - a section without an item in m_pool ( the one create_hud_item
+    // would find ) takes the light way above; a section with one, or a call before the hands exist, the old way below
+    // Змінено (Ivan Danko, 2026-12-10): Crowd F-1 - секція без предмета в m_pool ( того, який знайшов би
+    // create_hud_item ) іде легким шляхом вище; секція з ним або виклик до появи рук - старим шляхом нижче
+    if (m_model) {
+        bool pooled = false;
+        for (const attachable_hud_item* itm : m_pool)
+            if (itm->m_sect_name == hud_name && !itm->m_controller_show_only) {
+                pooled = true;
+                break;
+            }
+        if (!pooled)
+            return motion_length_light(anim_name, hud_name, md);
+    }
     attachable_hud_item* pi = create_hud_item(hud_name);
     player_hud_motion* pm = pi->m_hand_motions.find_motion(anim_name);
     if (!pm)
@@ -808,21 +975,34 @@ u32 player_hud::motion_length(const MotionID& M, const CMotionDef*& md, float sp
     return 0;
 }
 const Fvector& player_hud::attach_rot() const {
+    // Edited by Ivan Danko, 2026-11-24: with both hands empty this returned a reference to a
+    // temporary vector destroyed on return (MSVC C4172, a dangling reference); now it returns a
+    // static zero vector that lives for the whole game - the same value (0, 0, 0).
+    // Змінено (Ivan Danko, 2026-11-24): коли обидві руки порожні, тут поверталося посилання на
+    // тимчасовий вектор, який знищувався під час виходу з функції (MSVC C4172, висяче посилання);
+    // тепер повертається статичний нульовий вектор, який існує протягом усієї гри - те саме
+    // значення (0, 0, 0).
+    static const Fvector st_zero_rot = {0.f, 0.f, 0.f};
     if (m_attached_items[0])
         return m_attached_items[0]->hands_attach_rot();
     else if (m_attached_items[1])
         return m_attached_items[1]->hands_attach_rot();
     else
-        return Fvector().set(0, 0, 0);
+        return st_zero_rot;
 }
 
 const Fvector& player_hud::attach_pos() const {
+    // Edited by Ivan Danko, 2026-11-24: the same fix as in attach_rot() above (MSVC C4172): a
+    // static zero vector instead of a reference to a destroyed temporary one.
+    // Змінено (Ivan Danko, 2026-11-24): те саме виправлення, що й у attach_rot() вище (MSVC C4172):
+    // статичний нульовий вектор замість посилання на знищений тимчасовий вектор.
+    static const Fvector st_zero_pos = {0.f, 0.f, 0.f};
     if (m_attached_items[0])
         return m_attached_items[0]->hands_attach_pos();
     else if (m_attached_items[1])
         return m_attached_items[1]->hands_attach_pos();
     else
-        return Fvector().set(0, 0, 0);
+        return st_zero_pos;
 }
 
 void player_hud::update(const Fmatrix& cam_trans) {
@@ -840,9 +1020,21 @@ void player_hud::update(const Fmatrix& cam_trans) {
     update_additional(trans);
 
     Fvector ypr = attach_rot();
+    Fvector position = attach_pos();
+    if (const auto* hud = m_attached_items[0]) {
+        if (const auto* weapon = smart_cast<const CWeapon*>(hud->m_parent_hud_item)) {
+            if (weapon->IsScopeAttached()) {
+                const bool wide = hud->m_measures.m_prop_flags.test(
+                    hud_item_measures::e_16x9_mode_now);
+                weapon->ApplyHudPoseSettings("hands_position", "hands_orientation", wide,
+                                             false, position, ypr);
+            }
+            HudEditorHandsOverride(weapon, position, ypr);
+        }
+    }
     ypr.mul(PI / 180.f);
     m_attach_offset.setHPB(ypr.x, ypr.y, ypr.z);
-    m_attach_offset.translate_over(attach_pos());
+    m_attach_offset.translate_over(position);
     m_transform.mul(trans, m_attach_offset);
     // insert inertion here
 
@@ -1051,7 +1243,7 @@ bool player_hud::has_hud_motion(const shared_str& hud_section,
     return false;
 }
 
-bool player_hud::can_attach_controller_item(const shared_str& hud_section) {
+bool player_hud::can_attach_controller_item(const shared_str& hud_section, bool show_only) {
     if (!m_model || !hud_section.size() ||
         !pSettings->section_exist(hud_section.c_str()) ||
         !pSettings->line_exist(hud_section.c_str(), "item_visual") ||
@@ -1080,6 +1272,13 @@ bool player_hud::can_attach_controller_item(const shared_str& hud_section) {
 
     if (!visual_exists)
         return false;
+
+    if (show_only) {
+        // Donor animators play only anm_show; their inherited idles and detector
+        // companion aliases are not needed for a controller one-shot.
+        return pSettings->r_u16(hud_section.c_str(), "attach_place_idx") == 0 &&
+            has_hud_motion(hud_section, "anm_show");
+    }
 
     // create_hud_item() loads every anm_* alias in the section. Verify all of
     // them up front so optional controller HUDs never reach its legacy assert
@@ -1159,19 +1358,37 @@ void player_hud::update_additional(Fmatrix& trans) {
         m_attached_items[1]->update_hud_additional(trans);
 }
 
-static const float PITCH_OFFSET_R = 0.017f;
-static const float PITCH_OFFSET_N = 0.012f;
-static const float PITCH_OFFSET_D = 0.02f;
-static const float ORIGIN_OFFSET = -0.05f;
-static const float TENDTO_SPEED = 5.f;
-
 void player_hud::update_inertion(Fmatrix& trans) {
-    if (inertion_allowed()) {
-        Fmatrix xform;
-        Fvector& origin = trans.c;
-        xform = trans;
+    const auto* hud = m_attached_items[0] ? m_attached_items[0] : m_attached_items[1];
+    const auto* weapon = hud
+        ? smart_cast<const CWeapon*>(hud->m_parent_hud_item) : nullptr;
+    const bool zoomed = weapon && weapon->IsZoomed();
 
-        static Fvector st_last_dir = { 0, 0, 0 };
+    Fmatrix xform;
+    Fvector& origin = trans.c;
+    xform = trans;
+
+    static Fvector st_last_dir = { 0, 0, 0 };
+    static const attachable_hud_item* st_last_hud = nullptr;
+    static bool st_initialized = false;
+    static bool st_zoomed = false;
+
+    // The vanilla history is shared between hip and ADS and is not updated
+    // while inertion is disabled. Never carry that stale camera direction
+    // into another item or across an ADS boundary.
+    const bool reset_history = !st_initialized || st_last_hud != hud ||
+        st_zoomed != zoomed || !inertion_allowed();
+    if (reset_history) {
+        st_last_dir.set(xform.k);
+        st_last_hud = hud;
+        st_initialized = true;
+        st_zoomed = zoomed;
+    }
+
+    if (inertion_allowed()) {
+        HudInertionParams params;
+        if (hud)
+            params = weapon ? weapon->GetHudInertionParams(*hud) : hud->m_hip_inertion;
 
         // calc difference
         Fvector diff_dir;
@@ -1189,28 +1406,34 @@ void player_hud::update_inertion(Fmatrix& trans) {
         }
 
         // tend to forward
-        st_last_dir.mad(diff_dir, TENDTO_SPEED * Device.fTimeDelta);
-        origin.mad(diff_dir, ORIGIN_OFFSET);
+        // Exponential damping cannot overshoot after a long frame and keeps
+        // the same response at every frame rate. Zero speed means that the
+        // profile requests no lag, not a permanently frozen camera history.
+        const float follow = params.speed > EPS_S
+            ? 1.f - std::exp(-params.speed * Device.fTimeDelta) : 1.f;
+        st_last_dir.mad(diff_dir, follow);
+        origin.mad(diff_dir, -params.origin_offset);
 
         // pitch compensation
-        float pitch = angle_normalize_signed(xform.k.getP());
-        origin.mad(xform.k, -pitch * PITCH_OFFSET_D);
-        origin.mad(xform.i, -pitch * PITCH_OFFSET_R);
-        origin.mad(xform.j, -pitch * PITCH_OFFSET_N);
+        const float pitch = angle_normalize_signed(xform.k.getP());
+        origin.mad(xform.k, pitch * params.pitch_offsets.z);
+        origin.mad(xform.i, pitch * params.pitch_offsets.x);
+        origin.mad(xform.j, pitch * params.pitch_offsets.y);
     }
 }
 
-attachable_hud_item* player_hud::create_hud_item(const shared_str& sect) {
+attachable_hud_item* player_hud::create_hud_item(const shared_str& sect, bool show_only) {
     xr_vector<attachable_hud_item*>::iterator it = m_pool.begin();
     xr_vector<attachable_hud_item*>::iterator it_e = m_pool.end();
     for (; it != it_e; ++it) {
         attachable_hud_item* itm = *it;
-        if (itm->m_sect_name == sect)
+        if (itm->m_sect_name == sect && itm->m_controller_show_only == show_only)
             return itm;
     }
     attachable_hud_item* res = xr_new<attachable_hud_item>(this);
+    res->m_controller_show_only = show_only;
     res->load(sect);
-    res->m_hand_motions.load(m_model, sect);
+    res->m_hand_motions.load(m_model, sect, show_only);
     m_pool.push_back(res);
 
     return res;
@@ -1333,11 +1556,11 @@ void player_hud::UpdateHudProjection() {
             ? source->m_hud_fov_degrees / std::max(Device.fFOV, EPS_S)
             : (source ? source->m_hud_fov : 0.f);
 
-    float item_fov_factor = 1.f;
+    float item_fov_factor = source ? source->m_hud_fov_factor : 1.f;
     if (source && source->m_parent_hud_item) {
-        CWeapon* weapon = smart_cast<CWeapon*>(source->m_parent_hud_item);
+        const auto* weapon = smart_cast<const CWeapon*>(source->m_parent_hud_item);
         if (weapon)
-            item_fov_factor = weapon->AlternativeHudFovFactor();
+            item_fov_factor = weapon->HudFovFactor(item_fov_factor);
     }
 
     if (!fsimilar(item_fov_factor, 1.f)) {
@@ -1408,10 +1631,12 @@ void player_hud::calc_transform(u16 attach_slot_idx, const Fmatrix& offset, Fmat
 }
 
 bool player_hud::inertion_allowed() {
-    attachable_hud_item* hi = m_attached_items[0];
+    const auto* hi = m_attached_items[0] ? m_attached_items[0] : m_attached_items[1];
 
     if (!hi)
         return true;
+    if (!hi->m_hud_inertion)
+        return false;
 
     // Controller-owned HUD item не має CHudItem parent.
     if (hi->m_controller_owned || !hi->m_parent_hud_item)

@@ -89,10 +89,16 @@ static void TryStartDressingAnimation(CInventoryOwner* owner, u16 slot_id,
     CUIGameCustom* ui = CurrentGameUI();
 
     // CInventory::Slot() is also used while loading saves and by scripts.
-    // Dressing is a visual response only to a manual move from the actor's
-    // currently open inventory, never to inventory state restoration.
-    if (!actor || !actor->g_Alive() || Level().CurrentViewEntity() != actor || !ui ||
-        !ui->ActorMenu().IsShown() || ui->ActorMenu().GetMenuMode() != mmInventory) {
+    CItemUseController* controller = actor ? actor->GetItemUseController() : NULL;
+    const bool pickup_equipment = controller && !controller->IsActive() &&
+        controller->IsPickupEquipmentPending(item, slot_id);
+    const bool manual_dressing = ui && ui->ActorMenu().IsShown() &&
+        ui->ActorMenu().GetMenuMode() == mmInventory;
+
+    // Accept a manual inventory move or the exact pickup item whose HUD has
+    // finished. Save restoration and unrelated script placement stay silent.
+    if (!actor || !actor->g_Alive() || Level().CurrentViewEntity() != actor ||
+        (!manual_dressing && !pickup_equipment)) {
         return;
     }
 
@@ -140,8 +146,6 @@ static void TryStartDressingAnimation(CInventoryOwner* owner, u16 slot_id,
             item_type, item_section.c_str(), hud_section.c_str());
         return;
     }
-
-    CItemUseController* controller = actor->GetItemUseController();
 
     if (!controller) {
         Msg("! Equipment dressing animation skipped for %s [%s]: controller is unavailable",
@@ -295,7 +299,17 @@ void CInventory::Take(CGameObject* pObj, bool bNotActivate, bool strict_placemen
     if (pIItem->CurrPlace() == eItemPlaceUndefined) {
         if (!pIItem->RuckDefault()) {
             if (CanPutInSlot(pIItem, pIItem->BaseSlot())) {
-                result = Slot(pIItem->BaseSlot(), pIItem, bNotActivate, strict_placement);
+                CActor* actor = smart_cast<CActor*>(m_pOwner);
+                CItemUseController* controller = actor ? actor->GetItemUseController() : NULL;
+                // Ownership still changes at pickup action_timing. Keep new
+                // equipment out of its slot until the controller HUD detaches,
+                // so neither hands nor the actor/legs model changes mid-motion.
+                if (controller &&
+                    controller->IsPickupEquipmentPending(pIItem, pIItem->BaseSlot())) {
+                    result = Ruck(pIItem, strict_placement);
+                } else {
+                    result = Slot(pIItem->BaseSlot(), pIItem, bNotActivate, strict_placement);
+                }
                 VERIFY(result);
             } else if (CanPutInBelt(pIItem)) {
                 result = Belt(pIItem, strict_placement);
@@ -854,6 +868,15 @@ void CInventory::ActiveWeapon(u16 slot) {
 
 void CInventory::Update() {
     if (OnServer()) {
+        // Defer validation of saved slots until the outfit and its upgrades are loaded.
+        if (PIItem weapon = ItemFromSlot(INV_SLOT_2);
+            weapon && !CanUsePistolSlot(weapon) && Ruck(weapon)) {
+            if (auto* ui = CurrentGameUI(); ui &&
+                Level().CurrentViewEntity() == smart_cast<CObject*>(m_pOwner)) {
+                ui->OnInventoryAction(weapon, GE_OWNERSHIP_TAKE);
+            }
+        }
+
         if (m_iActiveSlot != m_iNextActiveSlot) {
             CObject* pActor_owner = smart_cast<CObject*>(m_pOwner);
             if (Level().CurrentViewEntity() == pActor_owner) {
@@ -1117,6 +1140,8 @@ bool CInventory::Eat(PIItem pIItem) {
 
     if (actor && actor->m_inventory == this && actor->GetItemUseController()) {
         CItemUseController* controller = actor->GetItemUseController();
+        if (controller->HasWeaponHudAction())
+            return false;
 
         if (controller->IsActive()) {
             // An inventory-owned backpack idle allows normal item use. An
@@ -1246,6 +1271,15 @@ bool CInventory::InRuck(const CInventoryItem* pIItem) const {
     return false;
 }
 
+bool CInventory::CanUsePistolSlot(PIItem item) const {
+    if (!item->HasPistolSlotRule() || item->BaseSlot() == INV_SLOT_2 || !IsGameTypeSingle() ||
+        !item->cast_weapon() || !smart_cast<CActor*>(m_pOwner))
+        return true;
+
+    const auto* outfit = m_pOwner->GetOutfit();
+    return item->PistolSlotAllowance() >= 1.f || (outfit && outfit->PistolSlotAllowance() >= 1.f);
+}
+
 bool CInventory::CanPutInSlot(PIItem pIItem, u16 slot_id) const {
     if (!pIItem || slot_id < FirstSlot() || slot_id > LastSlot())
         return false;
@@ -1256,6 +1290,9 @@ bool CInventory::CanPutInSlot(PIItem pIItem, u16 slot_id) const {
     if (slot_id == EXTRA_PISTOL_SLOT &&
         (!smart_cast<CActor*>(m_pOwner) || !NoirInventorySlots::ExtraPistolEnabled() ||
          pIItem->BaseSlot() != INV_SLOT_2))
+        return false;
+
+    if (slot_id == INV_SLOT_2 && !CanUsePistolSlot(pIItem))
         return false;
 
     if (!GetOwner()->CanPutInSlot(pIItem, slot_id))
