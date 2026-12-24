@@ -110,6 +110,7 @@ extern CUISequencer* g_tutorial2;
 
 void CLevel::net_Stop() {
     Msg("- Disconnect");
+    m_hand_clock.Reset();
 
     if (CurrentGameUI()) {
         CurrentGameUI()->HideShownDialogs();

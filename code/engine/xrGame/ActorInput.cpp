@@ -66,6 +66,7 @@ static bool ItemUseBlocksAction(int cmd) {
     case kWPN_INSPECT:
     case kQUICK_KICK:
     case kQUICK_GRENADE:
+    case kINSPECT_WATCH:
     case kWIPE_VISOR:
     case kWPN_FUNC:
     case kWPN_FIREMODE_PREV:
@@ -266,6 +267,10 @@ void CActor::IR_OnKeyboardPress(int cmd) {
             if (inventory().GetNextActiveSlot() == GRENADE_SLOT)
                 grenade->PrepareQuickThrow(return_slot);
         }
+    } break;
+    case kINSPECT_WATCH: {
+        if (!hud_adj_mode)
+            Level().HandClock().Inspect(*this);
     } break;
     case kWIPE_VISOR: {
         if (!hud_adj_mode && m_item_use && !m_item_use->IsBusy())

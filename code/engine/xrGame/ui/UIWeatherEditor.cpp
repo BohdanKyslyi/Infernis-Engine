@@ -2794,6 +2794,7 @@ bool WeatherEditorPreviewAllowsInput(const CUIDialogWnd* receiver, int key) {
     case kWPN_FIRE: case kWPN_ZOOM: case kWPN_RELOAD: case kWPN_FUNC:
     case kWPN_FIREMODE_PREV: case kWPN_FIREMODE_NEXT: case kWPN_NEXT:
     case kWPN_ZOOM_INC: case kWPN_ZOOM_DEC: case kWPN_ZOOM_ALTER: case kWPN_INSPECT:
+    case kINSPECT_WATCH:
     case kNEXT_SLOT: case kPREV_SLOT: case kQUICK_GRENADE: case kQUICK_KICK: case kDROP:
         return true;
     default:

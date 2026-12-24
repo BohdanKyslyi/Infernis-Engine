@@ -15,6 +15,9 @@
 	<string id="inf_mm_quick_grenade">
 		<text>Быстрый кидок гранаты</text>
 	</string>
+	<string id="inf_mm_inspect_watch">
+		<text>Осмотр часов</text>
+	</string>
 	<string id="inf_mm_wpn_inspect">
 		<text>Осмотреть оружие</text>
 	</string>

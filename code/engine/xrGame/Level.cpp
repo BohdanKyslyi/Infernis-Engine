@@ -828,6 +828,7 @@ void CLevel::OnFrame()
     // довідковий ( виклик об'єктів, акустика звуку, HUD і ambience у ньому мають свій час там )
     const u64 c6_level_base = frame_c6_begin();
     inherited::OnFrame();
+    m_hand_clock.Update(*this);
     // Written by Ivan Danko, 2026-12-10: Crowd ruler C-6 - the end of the block "level base call"
     // Створено (Ivan Danko, 2026-12-10): замір Crowd C-6 - кінець блоку "level base call"
     frame_c6_end(FC6_LEVEL_BASE, c6_level_base);

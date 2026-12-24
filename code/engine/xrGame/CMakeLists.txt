@@ -2892,6 +2892,8 @@ set(CORE_CLIENT_OBJECTS_ACTOR_BASE Actor.h
                                    fire_disp_controller.h
                                    Actor.cpp
 								   ActorVisualAccessories.cpp
+                                   HandClock.cpp
+                                   HandClock.h
                                    ItemUseController.cpp
                                    ItemUseController.h
                                    actor_communication.cpp
