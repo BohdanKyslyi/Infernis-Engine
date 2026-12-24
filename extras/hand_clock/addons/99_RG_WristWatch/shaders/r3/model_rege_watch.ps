@@ -1,0 +1,62 @@
+// Native RG-01 | IE 0.2.8 | DX10 + DX11 with or without SSFX.
+uniform float4 bus_rege_watch;  // 24h hour, minutes, normalized HP, live flag
+Texture2D s_base;
+SamplerState smp_base;
+
+// Right half of the DDS is a 4 x 4 mask atlas. Use explicit gradients to avoid
+// pulling neighbouring digits into a pixel at a cell boundary during motion.
+float rg_cell(float2 coord, float symbol, float2 derivX, float2 derivY)
+{
+    float2 tile = float2(symbol - 4.0 * floor(symbol * 0.25), floor(symbol * 0.25));
+    float2 stride = float2(0.125, 0.25);
+    float2 st = float2(0.5, 0.0) + (tile + clamp(coord, 0.012, 0.988)) * stride;
+    float3 mask = s_base.SampleGrad(smp_base, st, derivX * stride, derivY * stride).rgb;
+    float inside = all(abs(coord - 0.5) <= 0.5) ? 1.0 : 0.0;
+    return inside * dot(mask,float3(0.87,0.31,0.14));
+}
+
+float4 main(float2 uv : TEXCOORD0) : SV_Target
+{
+    float3 panel = s_base.Sample(smp_base, float2(uv.x*0.5, uv.y)).rgb;
+    float2 dp = uv-0.5;
+    float3 glass = float3(0.013,0.029,0.027) + panel.b * float3(0.042,0.078,0.068);
+    float edge = smoothstep(0.216,0.25,dot(dp,dp));
+    float live = step(0.5, bus_rege_watch.w);
+    float hp = saturate(bus_rege_watch.z);
+    float3 led = hp < 0.25 ? float3(1.0,0.12,0.043) :
+                 hp < 0.50 ? float3(1.0,0.67,0.068) : float3(0.29,1.0,0.41);
+
+    float2 hm = floor(bus_rege_watch.xy+0.5);
+    float2 tens = floor(hm*0.1);
+    float2 units = hm - tens*10.0;
+    float side = step(0.5, uv.x);
+    float2 digitSize = float2(0.156,0.243);
+    float2 clockUV = (uv-float2(0.146+side*0.396,0.278))/digitSize;
+    float slot = step(1.0, clockUV.x);
+    float digit = lerp(lerp(tens.x,tens.y,side),lerp(units.x,units.y,side),slot);
+    float clockInk = rg_cell(clockUV-float2(slot,0),digit,ddx(uv)/digitSize,ddy(uv)/digitSize);
+
+    // Keep the heart, value and percent glyph centered as the number changes width.
+    float value = min(100.0, floor(hp*100.0+0.5));
+    float hundreds = step(100.0,value);
+    float width = 3.0+step(10.0,value)+hundreds;
+    float2 size = float2(0.096,0.138);
+    float2 row = (uv-float2(0.5,0.645))/size + float2(width*0.5,0.5);
+    float cell = clamp(floor(row.x),0.0,width-1.0);
+    float place = width-1.0-cell;
+    float sym = place < 0.5 ? 10.0 : (place < 1.5 ? value-floor(value*0.1)*10.0 :
+                (place < 2.5 ? floor(value*0.1)-10.0*hundreds : 1.0));
+    sym = cell < 0.5 ? 11.0 : sym;
+    float2 ratio = cell < 0.5 || place < 0.5 ? float2(1.0,1.36) : float2(1.04,1.08);
+    float2 localUV = (row-float2(cell,0)-0.5)*ratio+0.5;
+    float healthInk = rg_cell(localUV,sym,ddx(uv)*ratio/size,ddy(uv)*ratio/size);
+
+    float progress = saturate((uv.x*512.0 - 112.0)/285.0);
+    float pixelWidth = max(0.003, fwidth(uv.x)*0.63);
+    float filled = 1.0-smoothstep(hp-pixelWidth,hp+pixelWidth,progress);
+    filled = hp == 0 ? 0.0 : (hp == 1 ? 1.0 : filled);
+    float meter = panel.g*(0.14+filled*0.84);
+    float ink = (panel.r+clockInk+healthInk+meter)*live;
+    float3 phosphor = led * (ink+0.020*live);
+    return float4((glass+phosphor)*(1.0-0.35*edge),1.0);
+}

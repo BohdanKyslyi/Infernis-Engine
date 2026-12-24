@@ -1,0 +1,65 @@
+// Native RG-01 | IE 0.2.8 | DX10 + DX11 with or without SSFX.
+uniform float4 bus_rege_watch;
+Texture2D s_base;
+SamplerState smp_base;
+
+// The bottom 384 rows contain two rows of eight seven-segment symbols.
+// Pass gradients of the continuous coordinates to avoid mip seams at digit edges.
+float glyph(float2 coord, float symbol, float2 gx, float2 gy)
+{
+    float row = floor(symbol * 0.125);
+    float2 tile = float2(symbol - 8.0 * row, row);
+    float2 stride = float2(0.125, 0.1875);
+    float2 st = float2(0.0, 0.625) + (tile + clamp(coord, 0.015, 0.985)) * stride;
+    float3 mask = s_base.SampleGrad(smp_base, st, gx * stride, gy * stride).rgb;
+    float inside = all(abs(coord - 0.5) <= 0.5) ? 1.0 : 0.0;
+    return inside * dot(mask,float3(0.89,0.30,0.15));
+}
+
+float4 main(float2 uv : TEXCOORD0) : SV_Target
+{
+    float2 pos = uv * float2(1024.0,640.0);
+    float4 panel = s_base.Sample(smp_base, clamp(pos, 5.0, float2(1019,635)) / 1024.0);
+    float2 dx = ddx(pos), dy = ddy(pos);
+    float live = step(0.5,bus_rege_watch.w);
+    float hp = saturate(bus_rege_watch.z);
+    float3 mint = float3(0.55,0.98,0.84);
+    float3 medical = hp < 0.25 ? float3(1.0,0.14,0.055) :
+                     hp < 0.50 ? float3(1.0,0.68,0.085) : float3(0.33,1.0,0.46);
+
+    float2 hm = floor(bus_rege_watch.xy + 0.5);
+    float2 tens = floor(hm * 0.1);
+    float2 ones = hm - tens * 10.0;
+    float side = step(512.0,pos.x);
+    float2 pitch = float2(180.0,266.0);
+    float2 cell = (pos - float2(116.0 + side * 432.0,173.0)) / pitch;
+    float slot = step(1.0,cell.x);
+    float digit = lerp(lerp(tens.x,tens.y,side),lerp(ones.x,ones.y,side),slot);
+    float readout = glyph(cell-float2(slot,0.0),digit,dx/pitch,dy/pitch);
+
+    // Center shorter numbers in the gap between the heart and the bar.
+    float value = floor(100.0 * hp + 0.5);
+    float hundreds = step(100.0,value);
+    float count = 2.0 + step(10.0,value) + hundreds;
+    float2 unit = float2(63.0,110.0);
+    float firstDigit = count > 3.5 ? 1.0 : (count > 2.5 ? floor(value*0.1) : value);
+    float right = 441.0 - 30.0*(4.0-count) - (firstDigit == 1.0 ? 14.0 : 0.0);
+    float2 lineUV = (pos - float2(right,480.0)) / unit;
+    float place = clamp(-1.0-floor(lineUV.x),0.0,count-1.0);
+    float sym = place < 0.5 ? 10.0 : (place < 1.5 ? value-floor(value * 0.1)*10.0 :
+                (place < 2.5 ? floor(value * 0.1)-10.0*hundreds : 1.0));
+    float2 ratio = place < 0.5 ? float2(1.0,1.35) : float2(1.0,1.0);
+    float2 small = (lineUV + float2(place+0.5,-0.5)) * ratio + 0.5;
+    float health = glyph(small,sym,dx*ratio/unit,dy*ratio/unit);
+
+    float progress = (pos.x-468.0)/458.0;
+    float blur = max(0.001,fwidth(progress)*0.58);
+    float filled = 1.0-smoothstep(hp-blur,hp+blur,progress);
+    filled = hp == 0 ? 0.0 : (hp == 1 ? 1.0 : filled);
+    float meter = panel.b*(0.13+0.84*filled);
+    float3 lit = mint*(readout + panel.r + 0.014) + medical*(panel.g+health+meter);
+    float2 border = smoothstep(0.425,0.505,abs(uv - 0.5));
+    float3 glass = float3(0.012,0.024,0.026) + panel.a*float3(0.080,0.131,0.141);
+    float lines = 1.0 - 0.07 * (0.5+0.5*cos(pos.y*1.0472)) * saturate(3.0-fwidth(pos.y));
+    return float4((glass+live*lit*lines)*(1.0-0.43*max(border.x,border.y)),1.0);
+}

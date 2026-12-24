@@ -1,0 +1,18 @@
+; RG-01 accessory for GUNSLINGER's wpn_hand_exo model only.
+; Uses the original RG-01 motion. No changes to weapon poses or other outfits.
+[rege_watch_inspect_exo_hud]:animated_item_hud
+anm_show                   = rege_watch_inspect
+block_movement             = false
+disable_ui                 = true
+hud_inertion               = false
+hud_fov_degrees            = 40.00
+viewport_near              = 0.05
+hands_position             = 0.035383, 0.021581, 0.049529
+hands_position_16x9        = 0.035383, 0.021581, 0.049529
+hands_orientation          = -9.726671, 2.355506, 3.926709
+hands_orientation_16x9     = -9.726671, 2.355506, 3.926709
+
+; Normalised player HUD visual, lower case without .ogf.
+; A hand_clock_hud on an individual HUD section takes precedence.
+[hand_clock_visuals]
+dynamics/weapons/wpn_hand/wpn_hand_exo = rege_watch_inspect_exo_hud
