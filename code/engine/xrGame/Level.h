@@ -10,6 +10,7 @@
 #include "../xrcore/xrDebug.h"
 #include "xrServer.h"
 #include "GlobalFeelTouch.hpp"
+#include "HandClock.h"
 
 #include "Level_network_map_sync.h"
 
@@ -51,6 +52,7 @@ class CLevel : public IGame_Level, public IPureClient {
 #include "Level_network_Demo.h"
 
 private:
+    CHandClock m_hand_clock;
     void ClearAllObjects();
 
 #ifdef DEBUG
@@ -301,6 +303,7 @@ public:
 
     CLevel();
     virtual ~CLevel() override;
+    CHandClock& HandClock() { return m_hand_clock; }
 
     [[nodiscard]] virtual const std::string& name() const override;
     [[nodiscard]] shared_str version() const { return map_data.m_map_version.c_str(); }

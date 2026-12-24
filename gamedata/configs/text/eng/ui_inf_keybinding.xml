@@ -15,6 +15,9 @@
 	<string id="inf_mm_quick_grenade">
 		<text>Quick grenade throw</text>
 	</string>
+	<string id="inf_mm_inspect_watch">
+		<text>Inspect wristwatch</text>
+	</string>
 	<string id="inf_mm_wpn_inspect">
 		<text>Inspect weapon</text>
 	</string>
