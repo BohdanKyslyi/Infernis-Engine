@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "dxUIRender.h"
+#include <cmath>
 
 #include "dxUIShader.h"
 #include "blenders/Blender.h"
@@ -19,6 +20,8 @@ void dxUIRender::CreateUIGeom() {
 
 void dxUIRender::DestroyUIGeom() {
     ReleaseWeatherPreview();
+    ReleasePdaScreen();
+    m_emptyTextures = nullptr;
     hGeom_TL = NULL;
     hGeom_LIT = NULL;
 }
@@ -317,11 +320,11 @@ bool dxUIRender::DrawWeatherPreview(const Frect& destination) {
     }
 
     // The copy destination may still be a sampler from the previous UI pass.
-    if (!m_weatherEmptyTextures) {
+    if (!m_emptyTextures) {
         STextureList empty;
-        m_weatherEmptyTextures = DEV->_CreateTextureList(empty);
+        m_emptyTextures = DEV->_CreateTextureList(empty);
     }
-    RCache.set_Textures(m_weatherEmptyTextures);
+    RCache.set_Textures(m_emptyTextures);
 #if defined(USE_DX10) || defined(USE_DX11)
     SRVSManager.Apply();
     if (desc.SampleDesc.Count > 1)
@@ -369,7 +372,7 @@ bool dxUIRender::DrawWeatherPreview(const Frect& destination) {
     quad(image, color_rgba(255,255,255,255));
     FlushPrimitive();
     // Unbind our sample so next frame's copy never writes a bound texture.
-    RCache.set_Textures(m_weatherEmptyTextures);
+    RCache.set_Textures(m_emptyTextures);
 #if defined(USE_DX10) || defined(USE_DX11)
     SRVSManager.Apply();
 #endif
@@ -390,4 +393,156 @@ extern "C" __declspec(dllexport) BOOL __cdecl xrWeatherEditorPreviewV1(const Fre
         return TRUE;
     }
     return UIRenderImpl.DrawWeatherPreview(*destination) ? TRUE : FALSE;
+}
+
+namespace {
+// Use the normal full-size UI viewport for the map, fonts and scissor rectangles.
+// Redirect only the colour output and leave the scene's depth buffer intact.
+struct PdaTargetScope {
+    ID3DRenderTargetView* targets[4];
+    ID3DDepthStencilView* depth;
+    D3D_VIEWPORT viewport;
+
+    PdaTargetScope(ID3DRenderTargetView* target, const D3D_VIEWPORT& previous)
+        : depth(RCache.get_ZB()), viewport(previous) {
+        for (u32 i = 0; i < 4; ++i)
+            targets[i] = RCache.get_RT(i);
+        RCache.set_ZB(nullptr);
+        for (u32 i = 1; i < 4; ++i)
+            RCache.set_RT(nullptr, i);
+        RCache.set_RT(target);
+    }
+
+    ~PdaTargetScope() {
+        for (u32 i = 0; i < 4; ++i)
+            RCache.set_RT(targets[i], i);
+        RCache.set_ZB(depth);
+#if defined(USE_DX10) || defined(USE_DX11)
+        HW.pContext->RSSetViewports(1, &viewport);
+#else
+        // DX9 resets the viewport when the first target changes.
+        HW.pDevice->SetViewport(&viewport);
+#endif
+    }
+};
+}
+
+void dxUIRender::ReleasePdaScreen() {
+    m_pdaShader.destroy();
+    m_pdaScreen.destroy();
+}
+
+bool dxUIRender::DrawPdaScreen(const Fvector* corners, const Frect& uv, void (__cdecl *draw)()) {
+    const u32 width = Device.dwWidth, height = Device.dwHeight;
+    if (!width || !height || !RCache.get_RT() || PrimitiveType != ptNone ||
+        !(uv.x1 >= 0.f && uv.x1 < uv.x2 && uv.x2 <= 1.f &&
+          uv.y1 >= 0.f && uv.y1 < uv.y2 && uv.y2 <= 1.f))
+        return false;
+
+    // Lift projected TL/TR/BR/BL back to homogeneous coordinates. Interpolating
+    // these before the divide follows the moving glass even at an oblique angle.
+    Fvector projected[4];
+    for (u32 i = 0; i < 4; ++i) {
+        const Fvector& p = corners[i];
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.z <= 0.f)
+            return false;
+        projected[i].set(p.x * p.z, p.y * p.z, p.z);
+    }
+
+    D3D_VIEWPORT previous = {};
+#if defined(USE_DX10) || defined(USE_DX11)
+    UINT count = 1;
+    HW.pContext->RSGetViewports(&count, &previous);
+    if (count != 1)
+        return false;
+#else
+    if (FAILED(HW.pDevice->GetViewport(&previous)))
+        return false;
+#endif
+
+    if (m_pdaScreen && (m_pdaScreen->dwWidth != width || m_pdaScreen->dwHeight != height))
+        ReleasePdaScreen();
+    if (!m_pdaScreen)
+        m_pdaScreen.create("$user$ie_pda_screen", width, height, D3DFMT_A8R8G8B8);
+    if (!m_pdaScreen || !m_pdaScreen->valid() || !m_pdaScreen->pRT ||
+        m_pdaScreen->pRT == RCache.get_RT())
+        return false;
+    if (!m_pdaShader) {
+        CBlender_Screen_SET blender;
+        m_pdaShader.create(&blender, "$user$ie_pda_copy", "$user$ie_pda_screen");
+    }
+    if (!m_pdaShader || !m_pdaShader->E[0] || m_pdaShader->E[0]->passes.empty())
+        return false;
+
+    if (!m_emptyTextures) {
+        STextureList empty;
+        m_emptyTextures = DEV->_CreateTextureList(empty);
+    }
+    // Keep the backend texture cache and the actual D3D bindings in sync.
+    const auto unbind = [this]() {
+        RCache.set_Textures(m_emptyTextures);
+#if defined(USE_DX10) || defined(USE_DX11)
+        SRVSManager.Apply();
+#endif
+    };
+    unbind();
+    {
+        PdaTargetScope scope(m_pdaScreen->pRT, previous);
+        D3D_VIEWPORT full = {};
+        full.Width = static_cast<decltype(full.Width)>(width);
+        full.Height = static_cast<decltype(full.Height)>(height);
+#if defined(USE_DX10) || defined(USE_DX11)
+        full.MaxDepth = 1.f;
+        HW.pContext->RSSetViewports(1, &full);
+        const float black[4] = {0.f, 0.f, 0.f, 1.f};
+        HW.pContext->ClearRenderTargetView(m_pdaScreen->pRT, black);
+#else
+        full.MaxZ = 1.f;
+        if (FAILED(HW.pDevice->SetViewport(&full)) ||
+            FAILED(HW.pDevice->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff000000, 1.f, 0)))
+            return false;
+#endif
+        draw();
+        unbind();
+    }
+
+    // TL vertices are affine. A small grid keeps the map and cursor aligned
+    // under perspective without a new shader or a dependency on SSFX.
+    constexpr u32 cols = 16, rows = 12;
+#if defined(USE_DX10) || defined(USE_DX11)
+    constexpr float offset = 0.f;
+#else
+    constexpr float offset = -.5f;
+#endif
+    RCache.set_Shader(m_pdaShader);
+    RCache.set_CullMode(CULL_NONE);
+    StartPrimitive(cols * rows * 6, ptTriList, pttTL);
+    const auto vertex = [&](u32 col, u32 row) {
+        const float u = float(col) / cols, v = float(row) / rows;
+        Fvector top, bottom, point;
+        top.lerp(projected[0], projected[1], u);
+        bottom.lerp(projected[3], projected[2], u);
+        point.lerp(top, bottom, v);
+        PushPoint(point.x / point.z + offset, point.y / point.z + offset, 0.f, 0xffffffff,
+                  uv.x1 + uv.width() * u, uv.y1 + uv.height() * v);
+    };
+    for (u32 y = 0; y < rows; ++y) {
+        for (u32 x = 0; x < cols; ++x) {
+            vertex(x, y); vertex(x + 1, y); vertex(x + 1, y + 1);
+            vertex(x, y); vertex(x + 1, y + 1); vertex(x, y + 1);
+        }
+    }
+    FlushPrimitive();
+    unbind();
+    return true;
+}
+
+// Keep the existing IUIRender vtable intact for installations with older DLLs.
+extern "C" __declspec(dllexport) BOOL __cdecl xrPdaScreenV1(
+    const Fvector* corners, const Frect* uv, void (__cdecl *draw)()) {
+    if (!draw) {
+        UIRenderImpl.ReleasePdaScreen();
+        return TRUE;
+    }
+    return corners && uv && UIRenderImpl.DrawPdaScreen(corners, *uv, draw) ? TRUE : FALSE;
 }

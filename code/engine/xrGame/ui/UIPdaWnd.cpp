@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "UIPdaWnd.h"
 #include "../Pda.h"
+#include "../player_hud.h"
+#include "../UICursor.h"
 #include "../string_table.h"
 
 #include "xrUIXmlParser.h"
@@ -138,6 +140,8 @@ void CUIPdaWnd::Show(bool status) {
         }
         m_pActiveDialog->Show(true);
     } else {
+        if (g_player_hud)
+            g_player_hud->pda_screen().Close();
         InventoryUtilities::SendInfoToActor("ui_pda_hide");
         CurrentGameUI()->UIMainIngameWnd->SetFlashIconState_(CUIMainIngameWnd::efiPdaTask, false);
         m_pActiveDialog->Show(false);
@@ -147,6 +151,9 @@ void CUIPdaWnd::Show(bool status) {
 }
 
 void CUIPdaWnd::Update() {
+    if (g_player_hud && g_player_hud->pda_screen().Active() && GetHolder() &&
+        GetHolder()->TopInputReceiver() == this)
+        GetUICursor().Constrain(ScreenBounds());
     inherited::Update();
     RefreshLocalization();
     m_pActiveDialog->Update();
@@ -229,9 +236,57 @@ void CUIPdaWnd::Show_MapLegendWnd(bool status) {
     pUITaskWnd->ShowMapLegend(status);
 }
 
+Frect CUIPdaWnd::ScreenBounds() const {
+    // Use the display/noise layer from the active XML. The power button can
+    // extend past the glass on the standard and widescreen layouts.
+    Frect r, button;
+    UINoice->GetAbsoluteRect(r);
+    m_btn_close->GetAbsoluteRect(button);
+    if (!(r.width() > 1.f && r.height() > 1.f))
+        return Frect().set(0.f, 0.f, UI_BASE_WIDTH, UI_BASE_HEIGHT);
+    r.x1 = std::max(0.f, std::min(r.x1, button.x1) - 1.f);
+    r.y1 = std::max(0.f, std::min(r.y1, button.y1) - 1.f);
+    r.x2 = std::min(float(UI_BASE_WIDTH), std::max(r.x2, button.x2) + 1.f);
+    r.y2 = std::min(float(UI_BASE_HEIGHT), std::max(r.y2, button.y2) + 1.f);
+    return r;
+}
+
+bool CUIPdaWnd::OnMouseAction(float x, float y, EUIMessages action) {
+    if (g_player_hud && g_player_hud->pda_screen().Active()) {
+        auto& screen = g_player_hud->pda_screen();
+        if (action == WINDOW_RBUTTON_DOWN || action == WINDOW_RBUTTON_UP)
+            screen.Focus(action == WINDOW_RBUTTON_DOWN);
+        if (action == WINDOW_LBUTTON_DOWN)
+            screen.Click();
+    }
+    inherited::OnMouseAction(x, y, action);
+    return true;
+}
+
 void CUIPdaWnd::Draw() {
+    if (g_player_hud && g_player_hud->pda_screen().Active()) {
+        const Frect r = ScreenBounds();
+        Frect uv;
+        uv.set(r.x1 / UI_BASE_WIDTH, r.y1 / UI_BASE_HEIGHT,
+               r.x2 / UI_BASE_WIDTH, r.y2 / UI_BASE_HEIGHT);
+        UI().RenderFont();
+        if (g_player_hud->pda_screen().Draw(uv, []() {
+                CUIPdaWnd& wnd = CurrentGameUI()->PdaMenu();
+                wnd.DrawContents();
+                if (CurrentGameUI()->TopInputReceiver() == &wnd)
+                    GetUICursor().DrawEmbedded();
+                UI().RenderFont();
+            }))
+            return;
+        // A missing camera or an unavailable render target must leave a usable
+        // standard dialog, including unrestricted cursor and mouse input.
+        g_player_hud->pda_screen().Close();
+    }
+    DrawContents();
+}
+
+void CUIPdaWnd::DrawContents() {
     inherited::Draw();
-    //.	DrawUpdatedSections();
     DrawHint();
     UINoice->Draw(); // over all
 }
