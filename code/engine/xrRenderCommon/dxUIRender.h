@@ -13,6 +13,8 @@ public:
 
     bool DrawWeatherPreview(const Frect& destination);
     void ReleaseWeatherPreview();
+    bool DrawPdaScreen(const Fvector* corners, const Frect& uv, void (__cdecl *draw)());
+    void ReleasePdaScreen();
     virtual void SetShader(IUIShader& shader);
     virtual void SetAlphaRef(int aref);
     //.	virtual void StartTriList(u32 iMaxVerts);
@@ -41,9 +43,11 @@ public:
     virtual void CacheSetCullMode(CullMode);
 
 private:
-    ref_texture_list m_weatherEmptyTextures;
+    ref_texture_list m_emptyTextures;
     ref_rt m_weatherScene;
     ref_shader m_weatherShader;
+    ref_rt m_pdaScreen;
+    ref_shader m_pdaShader;
     ref_geom hGeom_TL;
     ref_geom hGeom_LIT;
 

@@ -632,6 +632,7 @@ player_hud::player_hud() : m_backpack_hands("hands_visual", true) {
 }
 
 player_hud::~player_hud() {
+    m_pda_screen.Close();
     m_attached_items[0] = NULL;
     m_attached_items[1] = NULL;
     m_controller_item = NULL;
@@ -702,6 +703,7 @@ attachable_hud_item* player_hud::attach_controller_item(const shared_str& hud_se
 }
 
 void player_hud::detach_controller_item() {
+    m_pda_screen.Reset();
     if (!m_controller_item)
         return;
 
@@ -1049,6 +1051,9 @@ void player_hud::update(const Fmatrix& cam_trans) {
 
     if (m_attached_items[1])
         m_attached_items[1]->update(true);
+
+    if (m_controller_item)
+        m_pda_screen.UpdatePose(*m_controller_item, m_controller_motion_alias, cam_trans, m_transform);
 }
 
 void player_hud::ApplyControllerHandTransform(const Fmatrix& controller_trans) {

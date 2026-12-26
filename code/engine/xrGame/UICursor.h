@@ -10,11 +10,14 @@ class CUICursor : public pureRender, public pureScreenResolutionChanged {
     bool m_b_use_win_cursor;
     CUIStatic* m_static;
     void InitInternal();
+    u32 m_embeddedFrame = u32(-1);
 
 public:
     CUICursor();
     virtual ~CUICursor();
     virtual void OnRender();
+    void DrawEmbedded();
+    void Constrain(const Frect& bounds);
 
     Fvector2 GetCursorPositionDelta();
 
