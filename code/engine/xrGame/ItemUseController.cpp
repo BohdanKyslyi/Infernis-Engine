@@ -2509,6 +2509,10 @@ void CItemUseController::LoadControllerEffects() {
     m_controller_animation_start_time = 0;
     m_ppe_effect_started = false;
 
+    // A full-screen fade would also black out the hands and the live display.
+    if (m_hud_section.size() && CPdaScreen::Enabled(m_hud_section.c_str()))
+        return;
+
     const shared_str effect_section = FindConfigSection("ppe_effect");
 
     if (!effect_section.size())

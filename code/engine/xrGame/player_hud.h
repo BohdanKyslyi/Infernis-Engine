@@ -5,6 +5,7 @@
 #include "xrRender/KinematicsAnimated.h"
 #include "actor_defs.h"
 #include "player_hud_backpack.h"
+#include "PdaScreen.h"
 
 class player_hud;
 class CActorLegsController;
@@ -139,6 +140,8 @@ public:
     attachable_hud_item* attach_controller_item(const shared_str& hud_section,
         const shared_str& pose_section = {}, bool show_only = false);
     void detach_controller_item();
+    bool open_pda_screen() { return m_pda_screen.Open(m_controller_item); }
+    CPdaScreen& pda_screen() { return m_pda_screen; }
 
     void load(const shared_str& model_name);
     void load_default() {
@@ -181,6 +184,7 @@ public:
     void OnMovementChanged(ACTOR_DEFS::EMoveCommand cmd);
 
 private:
+    CPdaScreen m_pda_screen;
     attachable_hud_item* m_controller_item;
     CActorLegsController* m_legs_controller;
     CBackpackHudVisual m_backpack_hands;

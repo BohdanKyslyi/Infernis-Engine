@@ -589,7 +589,8 @@ set(CORE_CLIENT_OBJECTS_ITEMS__AND__WEAPONS_DEVICES_DETECTORS_ELITEDETECTOR Elit
 set(AI_AMONSTERS_HUMANS_STALKER_DECISIONMAKER_ACTIONS_ALIFE_TASK_ACTIONS stalker_alife_task_actions.h
                                                                          stalker_alife_task_actions.cpp)
 
-set(AI_ASCRIPT_SCRIPTCLASSES_UI_COMMON_PDA ui/UIPdaWnd.h
+set(AI_ASCRIPT_SCRIPTCLASSES_UI_COMMON_PDA PdaScreen.h PdaScreen.cpp
+                                           ui/UIPdaWnd.h
                                            ui/UIPdaWnd.cpp)
 
 set(CORE_CLIENT_OBJECTS_ITEMS__AND__WEAPONS_DEVICES_DETECTORS_ADVANCEDDETECTOR AdvancedDetector.h

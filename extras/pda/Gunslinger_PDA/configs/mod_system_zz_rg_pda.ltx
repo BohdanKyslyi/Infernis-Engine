@@ -1,0 +1,19 @@
+; Optional example for the GUNSLINGER Prototype hand and PDA meshes.
+; Install this folder in addons only when that pack is present.
+[!items_animations]
+; Set enable_3d_pda in the active engine_external.ltx.
+pda_hud               = device_pda_hud_gunslinger
+
+[!device_pda_hud_gunslinger]
+pda_screen_bone = display
+pda_screen_tl   =  0.0459483, 0.0326096,  0.0949272
+pda_screen_tr   =  0.0459483, 0.0326096, -0.0286900
+pda_screen_br   = -0.0467650, 0.0326096, -0.0286900
+pda_screen_bl   = -0.0467650, 0.0326096,  0.0949272
+
+anm_pda_focus_in    = pda_aim_start
+anm_pda_focus       = pda_aim_idle
+anm_pda_focus_out   = pda_aim_end
+anm_pda_click       = pda_click
+anm_pda_focus_click = pda_aim_click
+anm_pda_walk        = pda_walk

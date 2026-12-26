@@ -19,6 +19,7 @@
 #include "actor.h"
 #include "inventory.h"
 #include "ItemUseController.h"
+#include "player_hud.h"
 #include "NoirInventorySlots.h"
 #include "UserBackpack.h"
 #include "game_cl_base.h"
@@ -412,11 +413,6 @@ bool CUIGameCustom::StartPdaHudAnimation() {
     if (!IsGameTypeSingle() || !pSettings->section_exist("items_animations"))
         return false;
 
-    if (pSettings->line_exist("items_animations", "enable_pda_animations") &&
-        !pSettings->r_bool("items_animations", "enable_pda_animations")) {
-        return false;
-    }
-
     if (!pSettings->line_exist("items_animations", "pda_hud"))
         return false;
 
@@ -437,6 +433,12 @@ bool CUIGameCustom::StartPdaHudAnimation() {
         return false;
 
     CItemUseController* controller = actor->GetItemUseController();
+
+    // A configured live screen owns its draw/holster animations. The old flag
+    // controls only the fullscreen PDA, including the legacy renderer fallback.
+    const bool animate2D = READ_IF_EXISTS(pSettings, r_bool, "items_animations", "enable_pda_animations", true);
+    if (!animate2D && (!actor->HUDview() || !CPdaScreen::Enabled(hud_section)))
+        return false;
 
     if (!controller || !controller->StartHudAnimation(hud_section))
         return false;
@@ -504,8 +506,9 @@ void CUIGameCustom::UpdatePdaHudAnimation() {
     if (m_pda_hud_pending_open) {
         if (controller->IsHudAnimationIdle()) {
             m_pda_hud_pending_open = false;
+            const bool projected = actor->HUDview() && g_player_hud && g_player_hud->open_pda_screen();
             m_PdaMenu->ShowDialog(true);
-            Msg("* PDA animation: show completed, 2D PDA opened");
+            Msg("* PDA animation: show completed, %s", projected ? "live HUD screen" : "2D PDA opened");
         }
 
         return;

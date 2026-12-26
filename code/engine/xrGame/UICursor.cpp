@@ -63,7 +63,23 @@ void CUICursor::InitInternal() {
 
 //--------------------------------------------------------------------
 u32 last_render_frame = 0;
+void CUICursor::Constrain(const Frect& bounds) {
+    for (Fvector2* p : {&vPos, &vPrevPos}) {
+        clamp(p->x, bounds.x1, bounds.x2 - 1.f);
+        clamp(p->y, bounds.y1, bounds.y2 - 1.f);
+    }
+}
+
+// Draw hints and pointer inside the same texture as their hit targets.
+// Relative map dragging and wheel zoom stay in the original UI coordinate space.
+void CUICursor::DrawEmbedded() {
+    OnRender();
+    m_embeddedFrame = Device.dwFrame;
+}
+
 void CUICursor::OnRender() {
+    if (m_embeddedFrame == Device.dwFrame)
+        return;
     g_btnHint->OnRender();
     g_statHint->OnRender();
 
